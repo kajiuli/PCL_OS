@@ -1,4 +1,4 @@
-Imports System.Reflection
+﻿Imports System.Reflection
 Imports System.Windows.Threading
 Imports Microsoft.Win32
 
@@ -94,6 +94,17 @@ RetryCacheCheck:
                 End If
             End Try
             DirectoryUtils.Create(PathTemp & "Cache\")
+            '旧版本（Plain Craft Launcher 2）改名升级：把旧的用户数据目录搬到新名字下
+            Try
+                Dim newDataDir As String = Paths.AppDataThenName.TrimEnd("\"c)
+                Dim oldDataDir As String = IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Plain Craft Launcher 2")
+                If Not String.Equals(newDataDir, oldDataDir, StringComparison.OrdinalIgnoreCase) AndAlso
+                   IO.Directory.Exists(oldDataDir) AndAlso Not IO.Directory.Exists(newDataDir) Then
+                    IO.Directory.Move(oldDataDir, newDataDir)
+                End If
+            Catch ex As Exception
+                '数据目录迁移失败时忽略，避免影响启动
+            End Try
             DirectoryUtils.Create(Paths.AppDataThenName)
             '要求单例
             WaitingMutex(e)
@@ -167,7 +178,7 @@ RetryCacheCheck:
             End If
             '将已有的 PCL 窗口拖出来
             Dim WindowHwnd As IntPtr = FindWindow(Nothing, "Plain Craft Launcher　")
-            If WindowHwnd = IntPtr.Zero Then WindowHwnd = FindWindow(Nothing, "Plain Craft Launcher 2　")
+            If WindowHwnd = IntPtr.Zero Then WindowHwnd = FindWindow(Nothing, "Plain Craft Launcher (PCL) OS　")
             If WindowHwnd <> IntPtr.Zero Then ShowWindowToTop(WindowHwnd)
             '播放提示音并退出
             Beep()

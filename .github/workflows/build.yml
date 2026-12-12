@@ -91,7 +91,7 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         name: Release ${{ env.describe }}
-        path: Plain Craft Launcher 2\obj\Release\Plain Craft Launcher 2.exe
+        path: Plain Craft Launcher 2\obj\Release\Plain Craft Launcher OS.exe
 
   # 调试版：只有手动触发并选择 Debug / Release 与 Debug 时才运行
   debug:
@@ -162,4 +162,4 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         name: Debug ${{ env.describe }}
-        path: Plain Craft Launcher 2\obj\Debug\Plain Craft Launcher 2.exe
+        path: Plain Craft Launcher 2\obj\Debug\Plain Craft Launcher OS.exe
