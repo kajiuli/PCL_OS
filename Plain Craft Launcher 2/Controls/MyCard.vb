@@ -1,4 +1,4 @@
-Public Class MyCard
+﻿Public Class MyCard
 
     '控件
     Inherits Grid
@@ -64,10 +64,10 @@ Public Class MyCard
     'UI 建立
     Public Sub New()
         MainChrome = New MyDropShadow With {
-            .Margin = New Thickness(-3, -3, -3, -3 - GetWPFSize(1)), .ShadowRadius = 3, .Opacity = DropShadowIdleOpacity, .CornerRadius = New CornerRadius(5)}
+            .Margin = New Thickness(-6, -6, -6, -6 - GetWPFSize(1)), .ShadowRadius = 9, .Opacity = DropShadowIdleOpacity, .CornerRadius = New CornerRadius(12)}
         MainChrome.SetResourceReference(MyDropShadow.ColorProperty, "ColorObject1")
         Children.Insert(0, MainChrome)
-        MainBorder = New Border With {.Background = New SolidColorBrush(Color.FromArgb(245, 255, 255, 255)), .CornerRadius = New CornerRadius(5), .IsHitTestVisible = False}
+        MainBorder = New Border With {.Background = New SolidColorBrush(Color.FromArgb(252, 255, 255, 255)), .CornerRadius = New CornerRadius(12), .BorderThickness = New Thickness(1), .BorderBrush = New SolidColorBrush(Color.FromArgb(255, 236, 238, 242)), .IsHitTestVisible = False}
         Children.Insert(1, MainBorder)
         MainGrid = New Grid
         Children.Add(MainGrid)
@@ -172,8 +172,8 @@ Public Class MyCard
     End Sub
 
     '动画
-    Private Const DropShadowIdleOpacity As Double = 0.07
-    Private Const DropShadowHoverOpacity As Double = 0.4
+    Private Const DropShadowIdleOpacity As Double = 0.05
+    Private Const DropShadowHoverOpacity As Double = 0.18
     Public Property HasMouseAnimation As Boolean = True
     Private Sub MyCard_MouseEnter(sender As Object, e As MouseEventArgs) Handles Me.MouseEnter
         If Not HasMouseAnimation Then Return
@@ -181,7 +181,7 @@ Public Class MyCard
         If Not IsNothing(MainTextBlock) Then AniList.Add(AaColor(MainTextBlock, TextBlock.ForegroundProperty, "ColorBrush2", 90))
         If Not IsNothing(MainSwap) Then AniList.Add(AaColor(MainSwap, Shapes.Path.FillProperty, "ColorBrush2", 90))
         AniList.AddRange({
-            AaColor(MainChrome, MyDropShadow.ColorProperty, "ColorObject4", 90),
+            AaColor(MainChrome, MyDropShadow.ColorProperty, "ColorObject1", 90),
             AaOpacity(MainChrome, DropShadowHoverOpacity - MainChrome.Opacity, 90)
         })
         AniStart(AniList, "MyCard Mouse " & Uuid)
