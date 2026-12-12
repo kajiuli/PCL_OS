@@ -67,7 +67,10 @@ Friend Module ModSecret
     Public Sub ThemeRefresh(Optional NewTheme As Integer = -1)
         Try
             If ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
-            If NewTheme >= 0 Then ThemeNow = NewTheme
+            If NewTheme >= 0 Then
+                ThemeNow = NewTheme
+                ApplyThemePreset(NewTheme)
+            End If
 
             Color1 = New MyColor().FromHSL2(ColorHue, ColorSat * 0.2, 25 + ColorLightAdjust * 0.3)
             Color2 = New MyColor().FromHSL2(ColorHue, ColorSat, 45 + ColorLightAdjust)
@@ -106,6 +109,39 @@ Friend Module ModSecret
             Logger.Error(ex, "刷新主题颜色失败", LogBehavior.Toast)
         End Try
     End Sub
+    ''' <summary>
+    ''' 按主题编号设置色相 / 饱和度，供 ThemeRefresh 计算整套颜色。
+    ''' </summary>
+    Private Sub ApplyThemePreset(Id As Integer)
+        Select Case Id
+            Case 0 '龙猫蓝
+                ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0
+            Case 1 '甜柠青
+                ColorHue = 168 : ColorSat = 70 : ColorLightAdjust = 0
+            Case 2 '小草绿
+                ColorHue = 118 : ColorSat = 55 : ColorLightAdjust = 2
+            Case 3 '菠萝黄
+                ColorHue = 42 : ColorSat = 88 : ColorLightAdjust = 0
+            Case 4 '橡木棕
+                ColorHue = 22 : ColorSat = 45 : ColorLightAdjust = -2
+            Case 5 '玄素黑
+                ColorHue = 210 : ColorSat = 0 : ColorLightAdjust = 0
+            Case 6 '铁杆粉
+                ColorHue = 330 : ColorSat = 70 : ColorLightAdjust = 0
+            Case 7 '神秘紫
+                ColorHue = 268 : ColorSat = 62 : ColorLightAdjust = -2
+            Case 10 '跳票红
+                ColorHue = 2 : ColorSat = 80 : ColorLightAdjust = 0
+            Case 11 '极客蓝
+                ColorHue = 205 : ColorSat = 95 : ColorLightAdjust = -3
+            Case 12, 13 '滑稽彩 / 欧皇彩
+                ColorHue = New Random().Next(0, 360) : ColorSat = 85 : ColorLightAdjust = 0
+            Case Else '自定义或未知主题，回落到默认蓝
+                ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0
+        End Select
+        ColorHueTopbarDelta = 0
+    End Sub
+
     Public Sub ThemeRefreshMain()
         RunInUi(
         Sub()
