@@ -613,6 +613,11 @@ Finish:
     End Sub
     '启动按钮
     Public Sub LaunchButtonClick() Handles BtnLaunch.Click
+        If UpdateRequired Then
+            MyMsgBox($"当前版本 {VersionBaseName} 需要更新后才能启动游戏。", "必须更新", "前往下载")
+            OpenWebsite(If(UpdateRequiredUrl = "", $"https://github.com/{UpdateRepo}/releases", UpdateRequiredUrl))
+            Return
+        End If
         If McLaunchLoader.State = LoadState.Loading OrElse Not BtnLaunch.IsEnabled OrElse
             (FrmMain.PageRight IsNot Nothing AndAlso FrmMain.PageRight.PageState <> MyPageRight.PageStates.ContentStay AndAlso FrmMain.PageRight.PageState <> MyPageRight.PageStates.ContentEnter) Then Return
         '愚人节处理

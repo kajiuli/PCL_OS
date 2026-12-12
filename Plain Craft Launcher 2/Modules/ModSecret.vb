@@ -144,15 +144,20 @@ Friend Module ModSecret
 
 #Region "更新"
 
-''' <summary>更新检查使用的 GitHub 仓库。</summary>
+    ''' <summary>更新检查与公告使用的 GitHub 仓库。</summary>
     Friend Const UpdateRepo As String = "kajiuli/PCL_OS"
+    ''' <summary>公告所在的 Release 标签。</summary>
+    Friend Const UpdateAnnouncementTag As String = "announcement"
 
     Private IsUpdateCheckedSilently As Boolean = False
+    ''' <summary>是否已经检测到必须更新的正式版。为 True 时不允许启动游戏。</summary>
+    Friend UpdateRequired As Boolean = False
+    Friend UpdateRequiredUrl As String = ""
 
     Friend Sub UpdateCheckByButton()
         RunInThread(Sub()
                         Try
-                            ShowUpdateResult(FetchLatestRelease(), True)
+                            CheckUpdateAndAnnouncement(True)
                         Catch ex As Exception
                             Logger.Warn(ex, "检查启动器更新失败")
                             RunInUi(Sub() MyMsgBox("检查更新失败：" & ex.Message & vbCrLf & "请检查网络连接，或稍后再试。", "检查更新失败", IsWarn:=True))
@@ -160,48 +165,117 @@ Friend Module ModSecret
                     End Sub)
     End Sub
 
-    ''' <summary>启动时静默检查一次更新，有更新才提示。</summary>
+    ''' <summary>启动时静默检查一次更新与公告。</summary>
     Friend Sub UpdateCheckSilent()
         If IsUpdateCheckedSilently Then Return
         IsUpdateCheckedSilently = True
         '0 自动下载 / 1 显示提示 / 2 仅重大更新 / 3 关闭
-        If Settings.Get(Of Integer)("SystemSystemUpdate") = 3 Then Return
+        Dim updateMode As Integer = Settings.Get(Of Integer)("SystemSystemUpdate")
+        Dim activityMode As Integer = Settings.Get(Of Integer)("SystemSystemActivity")
+        If updateMode = 3 AndAlso activityMode = 2 Then Return
         RunInThread(Sub()
                         Try
-                            ShowUpdateResult(FetchLatestRelease(), False)
+                            CheckUpdateAndAnnouncement(False)
                         Catch ex As Exception
                             Logger.Warn(ex, "静默检查启动器更新失败")
                         End Try
                     End Sub)
     End Sub
 
-    Private Class UpdateRelease
+    Private Class ReleaseInfo
+        Public Id As Long
         Public Tag As String = ""
-        Public Version As Version
+        Public Name As String = ""
+        Public Body As String = ""
         Public Url As String = ""
+        Public UpdatedAt As String = ""
+        Public IsPre As Boolean
+        Public HasVersion As Boolean
+        Public Version As Version
     End Class
 
-    Private Function FetchLatestRelease() As UpdateRelease
-        Dim json As JObject = NetRequestByClientRetry($"https://api.github.com/repos/{UpdateRepo}/releases/latest", RequireJson:=True).DeserializeJson()
-        Dim result As New UpdateRelease With {.Tag = If(json("tag_name")?.ToString(), "").TrimStart("v"c)}
-        If result.Tag = "" Then Throw New Exception("GitHub 没有返回有效的版本号")
-        Dim pure As String = result.Tag.Split(New Char() {"-"c, "+"c})(0)
-        Dim parsed As Version = Nothing
-        If Not Version.TryParse(pure, parsed) Then Throw New Exception($"无法识别的版本号：{result.Tag}")
-        result.Version = parsed
-        result.Url = If(json("html_url")?.ToString(), $"https://github.com/{UpdateRepo}/releases")
-        Return result
+    Private Function FetchReleases() As List(Of ReleaseInfo)
+        Dim json As JArray = JArray.Parse(NetRequestByClientRetry($"https://api.github.com/repos/{UpdateRepo}/releases?per_page=30", RequireJson:=True))
+        Dim list As New List(Of ReleaseInfo)
+        For Each item In json.OfType(Of JObject)()
+            If item("draft") IsNot Nothing AndAlso CBool(item("draft")) Then Continue For
+            Dim info As New ReleaseInfo With {
+                .Id = If(item("id") Is Nothing, 0L, CLng(item("id"))),
+                .Tag = If(item("tag_name")?.ToString(), ""),
+                .Name = If(item("name")?.ToString(), ""),
+                .Body = If(item("body")?.ToString(), ""),
+                .Url = If(item("html_url")?.ToString(), ""),
+                .UpdatedAt = If(item("updated_at")?.ToString(), ""),
+                .IsPre = item("prerelease") IsNot Nothing AndAlso CBool(item("prerelease"))}
+            Dim pure As String = info.Tag.TrimStart("v"c).Split(New Char() {"-"c, "+"c})(0)
+            Dim parsed As Version = Nothing
+            If Version.TryParse(pure, parsed) Then
+                info.HasVersion = True
+                info.Version = parsed
+            End If
+            list.Add(info)
+        Next
+        Return list
     End Function
 
-    Private Sub ShowUpdateResult(result As UpdateRelease, ShowWhenNewest As Boolean)
+    ''' <summary>取版本号最大的那个 Release（会跳过 announcement 这类非版本标签）。</summary>
+    Private Function LatestVersionRelease(list As List(Of ReleaseInfo)) As ReleaseInfo
+        Dim versions = list.Where(Function(x) x.HasVersion).ToList()
+        If versions.Count = 0 Then Return Nothing
+        Return versions.OrderByDescending(Function(x) x.Version).First()
+    End Function
+
+    Private Function AnnouncementRelease(list As List(Of ReleaseInfo)) As ReleaseInfo
+        Return list.FirstOrDefault(Function(x) String.Equals(x.Tag, UpdateAnnouncementTag, StringComparison.OrdinalIgnoreCase))
+    End Function
+
+    Private Sub CheckUpdateAndAnnouncement(ShowWhenNewest As Boolean)
+        Dim releases = FetchReleases()
+        '更新提示
+        If Settings.Get(Of Integer)("SystemSystemUpdate") <> 3 Then
+            Dim latest = LatestVersionRelease(releases)
+            If latest IsNot Nothing Then ShowUpdateResult(latest, ShowWhenNewest)
+        End If
+        '公告
+        ShowAnnouncementResult(AnnouncementRelease(releases))
+    End Sub
+
+    Private Sub ShowUpdateResult(result As ReleaseInfo, ShowWhenNewest As Boolean)
         RunInUi(Sub()
                     Dim current As Version = Version.Parse(VersionBaseName)
                     If result.Version > current Then
-                        If MyMsgBox($"发现新版本 {result.Tag}（当前 {VersionBaseName}），是否前往 GitHub 下载？",
-                                    "发现新版本", "前往下载", "稍后") = 1 Then OpenWebsite(result.Url)
+                        If result.IsPre Then
+                            '预发布版：不强制，愿意尝鲜就下
+                            If MyMsgBox($"发现预发布版 {result.Tag}（当前 {VersionBaseName}），可以尝鲜，也可以等正式版发布。{vbCrLf}是否前往 GitHub 下载？",
+                                        "发现预发布版", "前往下载", "稍后") = 1 Then OpenWebsite(result.Url)
+                        Else
+                            '正式版：强制更新
+                            UpdateRequired = True
+                            UpdateRequiredUrl = result.Url
+                            MyMsgBox($"PCL OS 已发布正式版 {result.Tag}，当前版本 {VersionBaseName} 需要更新后才能启动游戏。",
+                                     "必须更新", "前往下载")
+                            OpenWebsite(result.Url)
+                        End If
                     ElseIf ShowWhenNewest Then
                         MyMsgBox($"当前已是最新版本（{VersionBaseName}）。", "检查更新", "我知道了")
                     End If
+                End Sub)
+    End Sub
+
+    Private Sub ShowAnnouncementResult(release As ReleaseInfo)
+        If release Is Nothing OrElse release.Body.Trim() = "" Then Return
+        Dim activityMode As Integer = Settings.Get(Of Integer)("SystemSystemActivity")
+        If activityMode = 2 Then Return
+        Dim isImportant As Boolean = release.Name.Contains("重要") OrElse
+                                    (release.Name & release.Tag).ToLowerInvariant().Contains("important")
+        If activityMode = 1 AndAlso Not isImportant Then Return
+        Dim stamp As String = release.Id.ToString() & "@" & release.UpdatedAt
+        If Settings.Get(Of String)("SystemAnnouncementSeen") = stamp Then Return
+        Dim title As String = If(release.Name.Trim() = "", "公告", release.Name.Trim())
+        Dim body As String = release.Body.Trim()
+        RunInUi(Sub()
+                    MyMsgBox(body, title, "我知道了")
+                    Settings.Set("SystemAnnouncementSeen", stamp)
                 End Sub)
     End Sub
 
