@@ -1,4 +1,4 @@
-Public Module ModLaunch
+﻿Public Module ModLaunch
 
 #Region "开始"
 
@@ -134,7 +134,7 @@ Public Module ModLaunch
                     Loaders.Insert(3, New LoaderTask(Of Integer, Integer)("内存优化", AddressOf McLaunchMemoryOptimize) With {.ProgressWeight = 30})
                 Case 2 '关闭
             End Select
-            Loaders.Insert(0, New LoaderTask(Of Integer, Integer)("PCL IO 同步", Sub(SyncTask) SyncBeforeLaunch()) With {.ProgressWeight = 8})
+            Loaders.Insert(0, New LoaderTask(Of Integer, Integer)("PCL OS 同步", Sub(SyncTask) SyncBeforeLaunch()) With {.ProgressWeight = 8})
             Dim LaunchLoader As New LoaderCombo(Of Object)("Minecraft 启动", Loaders) With {.Show = False}
             If McLoginLoader.State = LoadState.Finished Then McLoginLoader.State = LoadState.Waiting '要求重启登录主加载器，它会自行决定是否启动副加载器
             '等待加载器执行并更新 UI

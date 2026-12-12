@@ -9,7 +9,7 @@ Imports System.Threading
 Imports Newtonsoft.Json.Linq
 
 ''' <summary>
-''' MSLX Iota 客户端同步（PCL IO 1.3.2 行为）。
+''' MSLX Iota 客户端同步（PCL OS 1.3.2 行为）。
 ''' 负责同步源管理、差异扫描、更新执行、恢复点、历史与诊断。
 ''' </summary>
 Public Module ModIotaSync
@@ -336,7 +336,7 @@ Public Module ModIotaSync
                 End If
                 McInstall(request)
             Else
-                MyMsgBox("同步源添加成功，可以前往 设置 → 同步 查看详情。", "PCL IO")
+                MyMsgBox("同步源添加成功，可以前往 设置 → 同步 查看详情。", "PCL OS")
             End If
         Catch ex As Exception
             MyMsgBox("无法连接同步源：" & ex.Message, "添加失败", IsWarn:=True)
@@ -346,7 +346,7 @@ Public Module ModIotaSync
     Public Sub ManageSourcesInteractive()
         Dim sources = LoadSources()
         If sources.Count = 0 Then
-            MyMsgBox("尚未添加同步源。", "PCL IO")
+            MyMsgBox("尚未添加同步源。", "PCL OS")
             Return
         End If
         Dim text = String.Join(vbCrLf, sources.Select(Function(x, i) $"{i + 1}. {x("instanceName")}"))
@@ -805,7 +805,7 @@ Public Module ModIotaSync
             If plan.Conflicts.Count > 0 Then
                 message &= vbCrLf & vbCrLf & "检测到本地冲突，本次会保留本地版本，可稍后前往 设置 → 同步 处理。"
             End If
-            If MyMsgBox(message, "PCL IO 同步", "立即更新", "取消启动") <> 1 Then Throw New OperationCanceledException()
+            If MyMsgBox(message, "PCL OS 同步", "立即更新", "取消启动") <> 1 Then Throw New OperationCanceledException()
             ExecuteSync(plan, False)
         Catch ex As OperationCanceledException
             Throw
@@ -1105,7 +1105,7 @@ Public Module ModIotaSync
 
     Public Function BuildDiagnosticReport(source As JObject, Optional plan As IotaSyncPlan = Nothing) As String
         Dim builder As New StringBuilder()
-        builder.AppendLine("PCL IO 同步诊断报告")
+        builder.AppendLine("PCL OS 同步诊断报告")
         builder.AppendLine("生成时间：" & Date.Now.ToString("yyyy-MM-dd HH:mm:ss zzz"))
         builder.AppendLine("启动器版本：" & IotaLauncherVersion)
         builder.AppendLine("系统：" & Environment.OSVersion.ToString())
