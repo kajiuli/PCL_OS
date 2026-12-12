@@ -6,14 +6,19 @@
     PanScroll="PanBack">
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
         <StackPanel x:Name="PanMain" Margin="25,25,25,10">
-            <local:MyCard Margin="0,0,0,15" Title="同步源">
+            <local:MyCard Margin="0,0,0,15" x:Name="CardSource" Title="同步源">
                 <StackPanel Margin="25,40,25,25">
                     <TextBlock Text="输入服务器给的长期同步码即可添加，服务器地址已内置、无需填写，也不会保存到配置文件。每个同步码可以绑定一个独立的游戏实例目录。" TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,10" />
                     <StackPanel x:Name="PanSources" />
+                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                        <local:MyButton x:Name="BtnAdd" Text="添加同步源" Padding="14,7" Margin="0,0,10,0" />
+                        <local:MyButton x:Name="BtnBind" Text="绑定实例目录" Padding="14,7" Margin="0,0,10,0" />
+                        <local:MyButton x:Name="BtnRemove" Text="移除选中源" Padding="14,7" ColorType="Red" />
+                    </StackPanel>
                 </StackPanel>
             </local:MyCard>
 
-            <local:MyCard Margin="0,0,0,15" Title="同步概览">
+            <local:MyCard Margin="0,0,0,15" x:Name="CardOverview" Title="同步概览">
                 <StackPanel Margin="25,40,25,25">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -35,10 +40,15 @@
                         <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="最近状态" Margin="0,0,25,0" />
                         <TextBlock Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" x:Name="LabOverviewStatus" Text="—" TextTrimming="CharacterEllipsis" />
                     </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                        <local:MyButton x:Name="BtnRefresh" Text="刷新状态" Padding="14,7" Margin="0,0,10,0" />
+                        <local:MyButton x:Name="BtnTest" Text="连接检测" Padding="14,7" Margin="0,0,10,0" />
+                        <local:MyButton x:Name="BtnDiagnostic" Text="导出报告" Padding="14,7" />
+                    </StackPanel>
                 </StackPanel>
             </local:MyCard>
 
-            <local:MyCard Margin="0,0,0,15" Title="同步与差异">
+            <local:MyCard Margin="0,0,0,15" x:Name="CardPlan" Title="同步与差异">
                 <StackPanel Margin="25,40,25,25">
                     <TextBlock x:Name="LabPlanSummary" Text="尚未扫描。点“扫描差异”后可以预览本次会新增、更新与删除的文件。" TextWrapping="Wrap" Margin="0,0,0,10" />
                     <local:MyHint x:Name="HintPlan" Text="启动游戏前会自动检查版本；这里的同步可以提前完成，也可以用于排查问题。" Theme="Blue" Margin="0,0,0,10" />
@@ -55,7 +65,7 @@
                 </StackPanel>
             </local:MyCard>
 
-            <local:MyCard Margin="0,0,0,15" Title="可选内容与忽略规则">
+            <local:MyCard Margin="0,0,0,15" x:Name="CardIgnore" Title="可选内容与忽略规则">
                 <StackPanel Margin="25,40,25,25">
                     <TextBlock Text="可选内容默认安装，取消勾选后不会再同步该文件。" TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,8" />
                     <StackPanel x:Name="PanOptional" />

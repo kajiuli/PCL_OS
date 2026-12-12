@@ -1,33 +1,17 @@
-﻿Public Class PageIotaLeft
+Public Class PageIotaLeft
 
-    Private Sub ItemAdd_Click(sender As Object, e As MouseButtonEventArgs) Handles ItemAdd.Click
-        If FrmIota Is Nothing Then Return
-        FrmIota.AddSourceAction()
+    Private IsLoad As Boolean = False
+
+    Private Sub PageIotaLeft_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+        If IsLoad Then Return
+        IsLoad = True
+        If Not ItemSource.Checked Then ItemSource.SetChecked(True, False, False)
     End Sub
 
-    Private Sub ItemBind_Click(sender As Object, e As MouseButtonEventArgs) Handles ItemBind.Click
+    Private Sub PageCheck(sender As MyListItem, e As RouteEventArgs) Handles ItemSource.Check, ItemOverview.Check, ItemPlan.Check, ItemOptional.Check
+        If sender.Tag Is Nothing Then Return
         If FrmIota Is Nothing Then Return
-        FrmIota.BindSourceAction()
-    End Sub
-
-    Private Sub ItemRemove_Click(sender As Object, e As MouseButtonEventArgs) Handles ItemRemove.Click
-        If FrmIota Is Nothing Then Return
-        FrmIota.RemoveSourceAction()
-    End Sub
-
-    Private Sub ItemRefresh_Click(sender As Object, e As MouseButtonEventArgs) Handles ItemRefresh.Click
-        If FrmIota Is Nothing Then Return
-        FrmIota.RefreshStateAction()
-    End Sub
-
-    Private Sub ItemTest_Click(sender As Object, e As MouseButtonEventArgs) Handles ItemTest.Click
-        If FrmIota Is Nothing Then Return
-        FrmIota.TestConnectionAction()
-    End Sub
-
-    Private Sub ItemDiagnostic_Click(sender As Object, e As MouseButtonEventArgs) Handles ItemDiagnostic.Click
-        If FrmIota Is Nothing Then Return
-        FrmIota.ExportDiagnosticAction()
+        FrmIota.ScrollToSection(Val(sender.Tag))
     End Sub
 
 End Class

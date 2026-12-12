@@ -23,7 +23,7 @@
                             <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
                         </Image.Clip>
                     </Image>
-                    <local:MyButton Text="赞助 PCL OS" Grid.Column="2" Grid.Row="0" Height="35" ColorType="Highlight"
+                    <local:MyButton Text="赞助作者" Grid.Column="2" Grid.Row="0" Height="35" ColorType="Highlight"
                                     local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://afdian.com/a/kajiuli" />
                     <local:MyListItem IsHitTestVisible="False" Title="Plain Craft Launcher (PCL) OS" Margin="-5,0,15,0" Info="Kajiuli 基于 PCL 二次创作；当前版本：%VERSION%（%VERSIONCODE%.%BRANCH%）" Grid.Row="1" Grid.Column="1" x:Name="ItemAboutPcl" />
                     <Image Source="/Plain Craft Launcher OS;component/Images/Heads/Logo.png" Grid.Row="1" Margin="3">

@@ -4,18 +4,13 @@
              xmlns:local="clr-namespace:PCL" xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="d" x:Class="PageIotaLeft"
              d:DesignWidth="152" AnimatedControl="PanItem">
     <StackPanel Margin="0,12,0,0" x:Name="PanItem">
-        <local:MyListItem x:Name="ItemAdd" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="添加同步源" Type="Clickable"
-            LogoScale="0.75" Logo="M7,0 h2 v7 h7 v2 h-7 v7 h-2 v-7 h-7 v-2 h7 Z" />
-        <local:MyListItem x:Name="ItemBind" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="绑定实例目录" Type="Clickable"
+        <local:MyListItem x:Name="ItemSource" IsScaleAnimationEnabled="False" Checked="True" Tag="0" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="同步源" Type="RadioBox"
             LogoScale="0.75" Logo="M0,2 h6 l2,2 h8 v12 h-16 Z" />
-        <local:MyListItem x:Name="ItemRemove" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="移除选中源" Type="Clickable"
-            LogoScale="0.75" Logo="M0,7 h16 v2 h-16 Z" />
-        <local:MyListItem MinPaddingRight="35" Height="20" VerticalAlignment="Top" IsHitTestVisible="False" Title="" />
-        <local:MyListItem x:Name="ItemRefresh" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="刷新状态" Type="Clickable"
-            LogoScale="0.8" Logo="M8,0a8,8 0 1,1 0,16a8,8 0 1,1 0,-16Z M8,2a6,6 0 1,0 0,12a6,6 0 1,0 0,-12Z" />
-        <local:MyListItem x:Name="ItemTest" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="连接检测" Type="Clickable"
-            LogoScale="0.8" Logo="M8,0a8,8 0 1,1 0,16a8,8 0 1,1 0,-16Z M8,3a5,5 0 1,0 0,10a5,5 0 1,0 0,-10Z" />
-        <local:MyListItem x:Name="ItemDiagnostic" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="导出报告" Type="Clickable"
-            LogoScale="0.75" Logo="M2,0 h8 l4,4 v12 h-12 Z" />
+        <local:MyListItem x:Name="ItemOverview" IsScaleAnimationEnabled="False" Tag="1" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="同步概览" Type="RadioBox"
+            LogoScale="0.75" Logo="M8,0a8,8 0 1,1 0,16a8,8 0 1,1 0,-16Z M8,2a6,6 0 1,0 0,12a6,6 0 1,0 0,-12Z" />
+        <local:MyListItem x:Name="ItemPlan" IsScaleAnimationEnabled="False" Tag="2" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="同步与差异" Type="RadioBox"
+            LogoScale="0.75" Logo="M2,0 h7 l4,4 v8 h-2 v-9 h-3 v-3 h-6 v12 h-2 Z M5,6 h7 l4,4 v6 h-11 Z" />
+        <local:MyListItem x:Name="ItemOptional" IsScaleAnimationEnabled="False" Tag="3" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="可选内容与忽略" Type="RadioBox"
+            LogoScale="0.75" Logo="M0,3 h10 v2 h-10 Z M0,11 h16 v2 h-16 Z M12,0 h3 v8 h-3 Z M3,8 h3 v8 h-3 Z" />
     </StackPanel>
 </local:MyPageLeft>

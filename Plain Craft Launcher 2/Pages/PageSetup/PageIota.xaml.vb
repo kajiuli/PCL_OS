@@ -125,9 +125,30 @@ Public Class PageIota
 
 #End Region
 
+#Region "侧边栏定位"
+
+    ''' <summary>
+    ''' 点击左侧栏的板块时，滚动到对应卡片。
+    ''' </summary>
+    Public Sub ScrollToSection(Index As Integer)
+        Dim Card As FrameworkElement = Nothing
+        Select Case Index
+            Case 0 : Card = CardSource
+            Case 1 : Card = CardOverview
+            Case 2 : Card = CardPlan
+            Case 3 : Card = CardIgnore
+        End Select
+        If Card Is Nothing Then Return
+        Dim Pos = Card.TranslatePoint(New Point(0, 0), PanMain).Y
+        PanBack.ScrollToVerticalOffset(Math.Max(0, Pos - 15))
+    End Sub
+
+#End Region
+
 #Region "同步源操作"
 
-    Public Sub AddSourceAction()
+
+    Public Sub AddSourceAction() Handles BtnAdd.Click
         AddSourceInteractive()
         Sources = LoadSources().OfType(Of JObject)().ToList()
         SelectedIndex = Sources.Count - 1
@@ -136,7 +157,7 @@ Public Class PageIota
         RefreshSources()
     End Sub
 
-    Public Sub BindSourceAction()
+    Public Sub BindSourceAction() Handles BtnBind.Click
         If SelectedIndex < 0 OrElse SelectedIndex >= Sources.Count Then
             MyMsgBox("请先添加同步源。")
             Return
@@ -146,7 +167,7 @@ Public Class PageIota
         RefreshSources()
     End Sub
 
-    Public Sub RemoveSourceAction()
+    Public Sub RemoveSourceAction() Handles BtnRemove.Click
         If SelectedIndex < 0 OrElse SelectedIndex >= Sources.Count Then Return
         Dim name = If(Sources(SelectedIndex)("instanceName")?.ToString(), "该同步源")
         If MyMsgBox($"确定要移除同步源 {name} 吗？{vbCrLf}已经同步的游戏文件不会被删除。",
@@ -158,12 +179,12 @@ Public Class PageIota
         RefreshSources()
     End Sub
 
-    Public Sub RefreshStateAction()
+    Public Sub RefreshStateAction() Handles BtnRefresh.Click
         ClearManifestCache()
         RefreshSources()
     End Sub
 
-    Public Sub TestConnectionAction()
+    Public Sub TestConnectionAction() Handles BtnTest.Click
         If SelectedIndex < 0 OrElse SelectedIndex >= Sources.Count Then
             MyMsgBox("请先添加同步源。")
             Return
@@ -183,7 +204,7 @@ Public Class PageIota
                     End Sub)
     End Sub
 
-    Public Sub ExportDiagnosticAction()
+    Public Sub ExportDiagnosticAction() Handles BtnDiagnostic.Click
         If SelectedIndex < 0 OrElse SelectedIndex >= Sources.Count Then
             MyMsgBox("请先添加同步源。")
             Return
