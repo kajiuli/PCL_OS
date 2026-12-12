@@ -19,7 +19,7 @@
     End Sub
 
     '爱发电创作者 ID（PCL OS 的赞助页）
-    Private Const AfdianUserId As String = "413149630dc11ef811a5254001e7c00"
+    Private Const AfdianUserId As String = "e413149630dc11ef811a5254001e7c00"
 
     Private Async Sub LoadAfdianSponsors()
         Try
@@ -33,7 +33,9 @@
                 If list Is Nothing OrElse list.Count = 0 Then Return
                 Dim names As New System.Collections.Generic.List(Of String)
                 For Each item In list
-                    Dim nameNode = item("user")("name")
+                    '接口返回格式：{"user_id":..,"name":..,"avatar":..}，部分旧格式嵌套在 user 下
+                    Dim nameNode = item("name")
+                    If nameNode Is Nothing Then nameNode = item("user")("name")
                     If nameNode IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(nameNode.ToString()) Then names.Add(nameNode.ToString())
                 Next
                 If names.Count = 0 Then Return
