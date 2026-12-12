@@ -548,10 +548,10 @@ Public Module ModIotaSync
 
     Public Function SyncPlanSummary(plan As IotaSyncPlan) As String
         If plan Is Nothing Then Return "尚未扫描"
-        Dim added = plan.Pending.Count(Function(x) x.Kind = IotaPlanKind.Added)
-        Dim updated = plan.Pending.Count(Function(x) x.Kind = IotaPlanKind.Updated)
-        Dim conflicts = plan.Conflicts.Count(Function(x) x.UseServer)
-        Dim keptConflicts = plan.Conflicts.Count(Function(x) Not x.UseServer)
+        Dim added = plan.Pending.Where(Function(x) x.Kind = IotaPlanKind.Added).Count()
+        Dim updated = plan.Pending.Where(Function(x) x.Kind = IotaPlanKind.Updated).Count()
+        Dim conflicts = plan.Conflicts.Where(Function(x) x.UseServer).Count()
+        Dim keptConflicts = plan.Conflicts.Where(Function(x) Not x.UseServer).Count()
         Dim deleted = plan.DeletedFiles.Count
         Return $"新增 {added} · 更新 {updated} · 服务端删除 {deleted} · 冲突待覆盖 {conflicts} · 冲突保留本地 {keptConflicts} · 玩家新增 {plan.ExtraCount}"
     End Function
@@ -866,20 +866,20 @@ Public Module ModIotaSync
         If String.IsNullOrWhiteSpace(instancePath) Then Return result
         Dim root = IO.Path.Combine(instancePath, ".iota-backup")
         If Not IO.Directory.Exists(root) Then Return result
-        For Each dir In IO.Directory.EnumerateDirectories(root)
-            Dim metaPath = IO.Path.Combine(dir, "restore.json")
+        For Each dirPath In IO.Directory.EnumerateDirectories(root)
+            Dim metaPath = IO.Path.Combine(dirPath, "restore.json")
             If Not IO.File.Exists(metaPath) Then Continue For
             Try
                 Dim info = JObject.Parse(IO.File.ReadAllText(metaPath, Encoding.UTF8))
                 Dim entries = TryCast(info("entries"), JArray)
                 result.Add(New IotaBackupPoint With {
-                    .Directory = dir,
-                    .CreatedAt = If(info("createdAt")?.ToString(), IO.Path.GetFileName(dir)),
+                    .Directory = dirPath,
+                    .CreatedAt = If(info("createdAt")?.ToString(), IO.Path.GetFileName(dirPath)),
                     .FromRelease = If(info("fromRelease")?.ToString(), ""),
                     .ToRelease = If(info("toRelease")?.ToString(), ""),
                     .EntryCount = If(entries Is Nothing, 0, entries.Count)})
             Catch ex As Exception
-                Logger.Warn(ex, "跳过损坏的 Iota 恢复点：" & dir)
+                Logger.Warn(ex, "跳过损坏的 Iota 恢复点：" & dirPath)
             End Try
         Next
         Return result.OrderByDescending(Function(x) x.CreatedAt).ToList()
@@ -926,10 +926,10 @@ Public Module ModIotaSync
     End Function
 
     Private Function NormalizeInstanceRoot(backupDir As String) As String
-        Dim dir = backupDir.TrimEnd("\"c) & "\"
-        Dim index = dir.IndexOf("\.iota-backup\", StringComparison.OrdinalIgnoreCase)
+        Dim dirPath = backupDir.TrimEnd("\"c) & "\"
+        Dim index = dirPath.IndexOf("\.iota-backup\", StringComparison.OrdinalIgnoreCase)
         If index < 0 Then Throw New Exception("无法识别恢复点所属的实例目录")
-        Return dir.Substring(0, index).TrimEnd("\"c) & "\"
+        Return dirPath.Substring(0, index).TrimEnd("\"c) & "\"
     End Function
 
 #End Region

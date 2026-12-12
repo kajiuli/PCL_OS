@@ -449,7 +449,7 @@ Public Class PageIota
                 .Text = rule, .VerticalAlignment = VerticalAlignment.Center,
                 .TextTrimming = TextTrimming.CharacterEllipsis}
             Grid.SetColumn(text, 0)
-            Dim button As New MyButton With {.Text = "移除", .MinWidth = 70, .Height = 26, .FontSize = 12}
+            Dim button As New MyButton With {.Text = "移除", .MinWidth = 70, .Height = 26}
             Grid.SetColumn(button, 1)
             AddHandler button.Click, Sub(sender As Object, e As MouseButtonEventArgs)
                                           Dim list = GetIgnoredRules(source)
@@ -533,7 +533,7 @@ Public Class PageIota
                 .VerticalAlignment = VerticalAlignment.Center,
                 .TextTrimming = TextTrimming.CharacterEllipsis}
             Grid.SetColumn(text, 0)
-            Dim button As New MyButton With {.Text = "恢复", .MinWidth = 70, .Height = 26, .FontSize = 12}
+            Dim button As New MyButton With {.Text = "恢复", .MinWidth = 70, .Height = 26}
             Grid.SetColumn(button, 1)
             AddHandler button.Click, Sub(sender As Object, e As MouseButtonEventArgs) RestorePoint(target)
             row.Children.Add(text)
