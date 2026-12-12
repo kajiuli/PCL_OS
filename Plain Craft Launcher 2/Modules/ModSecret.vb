@@ -183,7 +183,7 @@ Friend Module ModSecret
     ''' <summary>更新检查与公告使用的 GitHub 仓库。</summary>
     Friend Const UpdateRepo As String = "kajiuli/PCL_OS"
     ''' <summary>公告所在的 Release 标签。</summary>
-    Friend Const UpdateAnnouncementTag As String = "announcement"
+    Friend Const UpdateAnnouncementTag As String = "OS-announcement"
 
     Private IsUpdateCheckedSilently As Boolean = False
     ''' <summary>是否已经检测到必须更新的正式版。为 True 时不允许启动游戏。</summary>
@@ -269,11 +269,11 @@ Friend Module ModSecret
                 .Url = If(item("html_url")?.ToString(), ""),
                 .UpdatedAt = If(item("updated_at")?.ToString(), ""),
                 .IsPre = item("prerelease") IsNot Nothing AndAlso CBool(item("prerelease"))}
-            '只认新格式的 Live-x.y.z 标签，其它（旧标签、announcement 等）一律不参与版本比较
-            Dim isLive As Boolean = info.Tag.Trim().StartsWith("live-", StringComparison.OrdinalIgnoreCase)
+            '只认 OS-x.y.z 标签，其它（旧标签、OS-announcement 等）一律不参与版本比较
+            Dim isVersionTag As Boolean = info.Tag.Trim().StartsWith("os-", StringComparison.OrdinalIgnoreCase)
             Dim pure As String = CleanVersionTag(info.Tag)
             Dim parsed As Version = Nothing
-            If isLive AndAlso Version.TryParse(pure, parsed) Then
+            If isVersionTag AndAlso Version.TryParse(pure, parsed) Then
                 info.HasVersion = True
                 info.Version = parsed
             End If
@@ -304,6 +304,16 @@ Friend Module ModSecret
         ShowAnnouncementResult(AnnouncementRelease(releases))
     End Sub
 
+    ''' <summary>
+    ''' 取 Release 正文作为更新日志，过长时截断。
+    ''' </summary>
+    Private Function UpdateLogText(info As ReleaseInfo) As String
+        Dim body As String = If(info.Body, "").Trim()
+        If body = "" Then Return ""
+        If body.Length > 800 Then body = body.Substring(0, 800) & "…"
+        Return vbCrLf & vbCrLf & "更新日志：" & vbCrLf & body
+    End Function
+
     Private Sub ShowUpdateResult(result As ReleaseInfo, ShowWhenNewest As Boolean)
         RunInUi(Sub()
                     Dim current As Version = Version.Parse(VersionBaseName)
@@ -312,14 +322,14 @@ Friend Module ModSecret
                             '预发布版：不强制，同一个版本只提醒一次
                             If result.Tag = LastPreNotifiedTag Then Return
                             LastPreNotifiedTag = result.Tag
-                            If MyMsgBox($"发现预发布版 {result.Tag}（当前 {VersionBaseName}），可以尝鲜，也可以等正式版发布。{vbCrLf}是否前往 GitHub 下载？",
+                            If MyMsgBox($"发现预发布版 {result.Tag}（当前 {VersionBaseName}），可以尝鲜，也可以等正式版发布。{UpdateLogText(result)}{vbCrLf}是否前往 GitHub 下载？",
                                         "发现预发布版", "前往下载", "稍后") = 1 Then OpenWebsite(result.Url)
                         Else
                             '正式版：强制更新，只提示一次
                             If UpdateRequired Then Return
                             UpdateRequired = True
                             UpdateRequiredUrl = result.Url
-                            MyMsgBox($"PCL OS 已发布正式版 {result.Tag}，当前版本 {VersionBaseName} 需要更新后才能启动游戏。",
+                            MyMsgBox($"PCL OS 已发布正式版 {result.Tag}，当前版本 {VersionBaseName} 需要更新后才能启动游戏。{UpdateLogText(result)}",
                                      "必须更新", "前往下载")
                             OpenWebsite(result.Url)
                         End If

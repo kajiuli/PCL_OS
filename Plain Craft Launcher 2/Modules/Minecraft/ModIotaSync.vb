@@ -363,13 +363,13 @@ Public Module ModIotaSync
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("PCL-OS/" & IotaLauncherVersion)
                 list = JArray.Parse(client.GetStringAsync("https://api.github.com/repos/kajiuli/pcl_os/releases?per_page=30").Result)
             End Using
-            '只认 Live-x.y.z 这种新标签
+            '只认 OS-x.y.z 这种新标签
             Dim best As JObject = Nothing
             Dim bestVersion As Version = Nothing
             For Each item In list.OfType(Of JObject)()
                 If item("draft") IsNot Nothing AndAlso CBool(item("draft")) Then Continue For
                 Dim tag = If(item("tag_name")?.ToString(), "")
-                If Not tag.Trim().StartsWith("live-", StringComparison.OrdinalIgnoreCase) Then Continue For
+                If Not tag.Trim().StartsWith("os-", StringComparison.OrdinalIgnoreCase) Then Continue For
                 Dim parsed As Version = Nothing
                 If Not Version.TryParse(CleanVersionTag(tag), parsed) Then Continue For
                 If bestVersion Is Nothing OrElse parsed > bestVersion Then
