@@ -40,8 +40,8 @@
                 RunInUi(Sub()
                             LabSponsorTip.Text = $"感谢以下 {names.Count} 位赞助者对 PCL OS 的支持！"
                             PanSponsorNames.Children.Clear()
-                            For Each name In names
-                                PanSponsorNames.Children.Add(New TextBlock With {.Text = name, .Margin = New Thickness(0, 1.5, 6, 0)})
+                            For Each sponsorName In names
+                                PanSponsorNames.Children.Add(New TextBlock With {.Text = sponsorName, .Margin = New Thickness(0, 1.5, 6, 0)})
                             Next
                         End Sub)
             End Using
