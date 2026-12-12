@@ -11,31 +11,22 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="45" />
                         <RowDefinition Height="45" />
-                        <RowDefinition Height="45" />
                     </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="40" />
                         <ColumnDefinition />
                         <ColumnDefinition Width="150" />
                     </Grid.ColumnDefinitions>
-                    <local:MyListItem IsHitTestVisible="False" Title="龙腾猫跃（LTCat）" Margin="-5,0,15,0" Info="Plain Craft Launcher (PCL2) 的作者，本项目基于其作品二次创作。" Grid.Row="0" Grid.Column="1" />
-                    <local:MyButton Text="赞助作者" Grid.Column="2" Grid.Row="0" Height="35"
-                                    local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://afdian.com/a/LTCat" />
+                    <local:MyListItem IsHitTestVisible="False" Title="Kajiuli" Margin="-5,0,15,0" Info="PCL OS 的维护者，负责客户端同步与后续更新。" Grid.Row="0" Grid.Column="1" />
+                    <Image Source="/Plain Craft Launcher OS;component/Images/Heads/kajiuli.png" Grid.Row="0" Margin="3">
+                        <Image.Clip>
+                            <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
+                        </Image.Clip>
+                    </Image>
+                    <local:MyButton Text="赞助 PCL OS" Grid.Column="2" Grid.Row="0" Height="35" ColorType="Highlight"
+                                    local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://afdian.com/a/kajiuli" />
                     <local:MyListItem IsHitTestVisible="False" Title="Plain Craft Launcher (PCL) OS" Margin="-5,0,15,0" Info="Kajiuli 基于 PCL 二次创作；当前版本：%VERSION%（%VERSIONCODE%.%BRANCH%）" Grid.Row="1" Grid.Column="1" x:Name="ItemAboutPcl" />
                     <Image Source="/Plain Craft Launcher OS;component/Images/Heads/Logo.png" Grid.Row="1" Margin="3">
-                        <Image.Clip>
-                            <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
-                        </Image.Clip>
-                    </Image>
-                    <Image Source="/Plain Craft Launcher OS;component/Images/Heads/LTCat.jpg" Grid.Row="0" Margin="3">
-                        <Image.Clip>
-                            <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
-                        </Image.Clip>
-                    </Image>
-                    <local:MyListItem IsHitTestVisible="False" Title="Kajiuli" Margin="-5,0,15,0" Info="PCL OS 的维护者，负责客户端同步与后续更新。" Grid.Row="2" Grid.Column="1" />
-                    <local:MyButton Text="赞助 PCL OS" Grid.Column="2" Grid.Row="2" Height="35" ColorType="Highlight"
-                                    local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://afdian.com/a/kajiuli" />
-                    <Image Source="/Plain Craft Launcher OS;component/Images/Heads/kajiuli.png" Grid.Row="2" Margin="3">
                         <Image.Clip>
                             <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
                         </Image.Clip>
