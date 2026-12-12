@@ -375,6 +375,9 @@
     <Compile Include="Pages\PageSetup\PageSetupLeft.xaml.vb">
       <DependentUpon>PageSetupLeft.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Pages\PageSetup\PageIotaLeft.xaml.vb">
+      <DependentUpon>PageIotaLeft.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Pages\PageSetup\Settings.vb" />
     <Compile Include="Pages\PageSetup\PageSetupLaunch.xaml.vb">
       <DependentUpon>PageSetupLaunch.xaml</DependentUpon>
@@ -631,6 +634,10 @@
     <Page Include="Pages\PageSetup\PageSetupLeft.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Pages\PageSetup\PageIotaLeft.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
     </Page>
     <Page Include="Pages\PageSetup\PageSetupLaunch.xaml">
       <Generator>MSBuild:Compile</Generator>

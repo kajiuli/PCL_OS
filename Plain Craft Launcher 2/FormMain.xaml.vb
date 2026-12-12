@@ -1426,7 +1426,8 @@ Public Class FormMain
                     PageChangeAnim(FrmSetupLeft, FrmSetupLeft.PageGet(SubType))
                 Case PageType.Iota '同步
                     If FrmIota Is Nothing Then FrmIota = New PageIota
-                    PageChangeAnim(New MyPageLeft, FrmIota)
+                    If FrmIotaLeft Is Nothing Then FrmIotaLeft = New PageIotaLeft
+                    PageChangeAnim(FrmIotaLeft, FrmIota)
                     FrmIota.RefreshSources()
                 Case PageType.Other '更多
                     If FrmOtherLeft Is Nothing Then FrmOtherLeft = New PageOtherLeft

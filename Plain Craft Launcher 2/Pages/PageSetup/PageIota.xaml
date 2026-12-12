@@ -10,18 +10,6 @@
                 <StackPanel Margin="25,40,25,25">
                     <TextBlock Text="输入服务器给的长期同步码即可添加，服务器地址已内置、无需填写，也不会保存到配置文件。每个同步码可以绑定一个独立的游戏实例目录。" TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,10" />
                     <StackPanel x:Name="PanSources" />
-                    <StackPanel Margin="0,14,0,0">
-                        <StackPanel.Resources>
-                            <Style TargetType="local:MyListItem">
-                                <Setter Property="Height" Value="36" />
-                                <Setter Property="Margin" Value="-5,0,-5,2" />
-                                <Setter Property="HorizontalAlignment" Value="Stretch" />
-                            </Style>
-                        </StackPanel.Resources>
-                        <local:MyListItem x:Name="BtnAdd" Title="添加同步源" Logo="M7,0 h2 v7 h7 v2 h-7 v7 h-2 v-7 h-7 v-2 h7 Z" />
-                        <local:MyListItem x:Name="BtnBind" Title="绑定实例目录" Logo="M0,2 h6 l2,2 h8 v12 h-16 Z" />
-                        <local:MyListItem x:Name="BtnRemove" Title="移除选中源" Logo="M0,7 h16 v2 h-16 Z" />
-                    </StackPanel>
                 </StackPanel>
             </local:MyCard>
 
@@ -47,18 +35,6 @@
                         <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="最近状态" Margin="0,0,25,0" />
                         <TextBlock Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" x:Name="LabOverviewStatus" Text="—" TextTrimming="CharacterEllipsis" />
                     </Grid>
-                    <StackPanel Margin="0,14,0,0">
-                        <StackPanel.Resources>
-                            <Style TargetType="local:MyListItem">
-                                <Setter Property="Height" Value="36" />
-                                <Setter Property="Margin" Value="-5,0,-5,2" />
-                                <Setter Property="HorizontalAlignment" Value="Stretch" />
-                            </Style>
-                        </StackPanel.Resources>
-                        <local:MyListItem x:Name="BtnRefresh" Title="刷新状态" Logo="M8,0a8,8 0 1,1 0,16a8,8 0 1,1 0,-16Z M8,2a6,6 0 1,0 0,12a6,6 0 1,0 0,-12Z" />
-                        <local:MyListItem x:Name="BtnTest" Title="连接检测" Logo="M8,0a8,8 0 1,1 0,16a8,8 0 1,1 0,-16Z M8,3a5,5 0 1,0 0,10a5,5 0 1,0 0,-10Z" />
-                        <local:MyListItem x:Name="BtnDiagnostic" Title="导出诊断报告" Logo="M2,0 h8 l4,4 v12 h-12 Z" />
-                    </StackPanel>
                 </StackPanel>
             </local:MyCard>
 

@@ -127,7 +127,7 @@ Public Class PageIota
 
 #Region "同步源操作"
 
-    Private Sub BtnAdd_Click() Handles BtnAdd.Click
+    Public Sub AddSourceAction()
         AddSourceInteractive()
         Sources = LoadSources().OfType(Of JObject)().ToList()
         SelectedIndex = Sources.Count - 1
@@ -136,7 +136,7 @@ Public Class PageIota
         RefreshSources()
     End Sub
 
-    Private Sub BtnBind_Click() Handles BtnBind.Click
+    Public Sub BindSourceAction()
         If SelectedIndex < 0 OrElse SelectedIndex >= Sources.Count Then
             MyMsgBox("请先添加同步源。")
             Return
@@ -146,7 +146,7 @@ Public Class PageIota
         RefreshSources()
     End Sub
 
-    Private Sub BtnRemove_Click() Handles BtnRemove.Click
+    Public Sub RemoveSourceAction()
         If SelectedIndex < 0 OrElse SelectedIndex >= Sources.Count Then Return
         Dim name = If(Sources(SelectedIndex)("instanceName")?.ToString(), "该同步源")
         If MyMsgBox($"确定要移除同步源 {name} 吗？{vbCrLf}已经同步的游戏文件不会被删除。",
@@ -158,12 +158,12 @@ Public Class PageIota
         RefreshSources()
     End Sub
 
-    Private Sub BtnRefresh_Click() Handles BtnRefresh.Click
+    Public Sub RefreshStateAction()
         ClearManifestCache()
         RefreshSources()
     End Sub
 
-    Private Sub BtnTest_Click() Handles BtnTest.Click
+    Public Sub TestConnectionAction()
         If SelectedIndex < 0 OrElse SelectedIndex >= Sources.Count Then
             MyMsgBox("请先添加同步源。")
             Return
@@ -183,7 +183,7 @@ Public Class PageIota
                     End Sub)
     End Sub
 
-    Private Sub BtnDiagnostic_Click() Handles BtnDiagnostic.Click
+    Public Sub ExportDiagnosticAction()
         If SelectedIndex < 0 OrElse SelectedIndex >= Sources.Count Then
             MyMsgBox("请先添加同步源。")
             Return

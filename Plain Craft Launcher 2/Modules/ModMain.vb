@@ -400,6 +400,7 @@ EndHint:
     '其他页面声明
     '同步页面
     Public FrmIota As PageIota
+    Public FrmIotaLeft As PageIotaLeft
 
     Public FrmOtherLeft As PageOtherLeft
     Public FrmOtherHelp As PageOtherHelp

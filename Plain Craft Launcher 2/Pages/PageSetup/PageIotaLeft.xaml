@@ -1,0 +1,21 @@
+<local:MyPageLeft
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PCL" xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="d" x:Class="PageIotaLeft"
+             d:DesignWidth="152" AnimatedControl="PanItem">
+    <StackPanel Margin="0,12,0,0" x:Name="PanItem">
+        <local:MyListItem x:Name="ItemAdd" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="添加同步源" Type="Clickable"
+            LogoScale="0.75" Logo="M7,0 h2 v7 h7 v2 h-7 v7 h-2 v-7 h-7 v-2 h7 Z" />
+        <local:MyListItem x:Name="ItemBind" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="绑定实例目录" Type="Clickable"
+            LogoScale="0.75" Logo="M0,2 h6 l2,2 h8 v12 h-16 Z" />
+        <local:MyListItem x:Name="ItemRemove" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="移除选中源" Type="Clickable"
+            LogoScale="0.75" Logo="M0,7 h16 v2 h-16 Z" />
+        <local:MyListItem MinPaddingRight="35" Height="20" VerticalAlignment="Top" IsHitTestVisible="False" Title="" />
+        <local:MyListItem x:Name="ItemRefresh" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="刷新状态" Type="Clickable"
+            LogoScale="0.8" Logo="M8,0a8,8 0 1,1 0,16a8,8 0 1,1 0,-16Z M8,2a6,6 0 1,0 0,12a6,6 0 1,0 0,-12Z" />
+        <local:MyListItem x:Name="ItemTest" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="连接检测" Type="Clickable"
+            LogoScale="0.8" Logo="M8,0a8,8 0 1,1 0,16a8,8 0 1,1 0,-16Z M8,3a5,5 0 1,0 0,10a5,5 0 1,0 0,-10Z" />
+        <local:MyListItem x:Name="ItemDiagnostic" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="导出报告" Type="Clickable"
+            LogoScale="0.75" Logo="M2,0 h8 l4,4 v12 h-12 Z" />
+    </StackPanel>
+</local:MyPageLeft>
