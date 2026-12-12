@@ -277,7 +277,7 @@ Public Module ModIotaSync
 
     Public Sub AddSourceInteractive()
         Dim code = MyMsgBoxInput("添加同步源",
-            "请输入服务器提供的长期同步码。服务器地址已内置，不需要填写。", "", Nothing, "同步码")
+            "请输入服主提供给你的同步码。", "", Nothing, "同步码")
         If String.IsNullOrWhiteSpace(code) Then Return
         code = code.Trim()
         Try
