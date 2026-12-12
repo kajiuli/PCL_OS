@@ -604,6 +604,7 @@ Finish:
 
     Private Sub PageLaunchLeft_Loaded_UpdateCheck(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         UpdateCheckSilent()
+        StartUpdateWatch()
     End Sub
 
     '版本选择按钮

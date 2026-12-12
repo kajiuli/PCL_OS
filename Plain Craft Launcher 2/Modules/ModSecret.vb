@@ -218,6 +218,32 @@ Friend Module ModSecret
                     End Sub)
     End Sub
 
+    ''' <summary>后台轮询更新与公告的间隔（5 分钟）。</summary>
+    Private Const UpdateWatchInterval As Integer = 1000 * 60 * 5
+    Private UpdateWatchStarted As Boolean = False
+    ''' <summary>已在后台提醒过的预发布版本标签，避免反复弹窗。</summary>
+    Private LastPreNotifiedTag As String = ""
+
+    ''' <summary>
+    ''' 启动常驻的更新 / 公告轮询：无论玩家在启动器里做什么，只要仓库发了新版本或新公告，
+    ''' 都会在下一次轮询时收到提醒；正式版会被判定为强制更新。
+    ''' </summary>
+    Friend Sub StartUpdateWatch()
+        If UpdateWatchStarted Then Return
+        UpdateWatchStarted = True
+        RunInThread(Sub()
+                        Do
+                            '先等待一个周期，启动时的那次检查由 UpdateCheckSilent 负责，避免重复弹窗
+                            System.Threading.Thread.Sleep(UpdateWatchInterval)
+                            Try
+                                CheckUpdateAndAnnouncement(False)
+                            Catch ex As Exception
+                                Logger.Warn(ex, "后台轮询更新或公告失败，稍后重试")
+                            End Try
+                        Loop
+                    End Sub)
+    End Sub
+
     Private Class ReleaseInfo
         Public Id As Long
         Public Tag As String = ""
@@ -281,11 +307,14 @@ Friend Module ModSecret
                     Dim current As Version = Version.Parse(VersionBaseName)
                     If result.Version > current Then
                         If result.IsPre Then
-                            '预发布版：不强制，愿意尝鲜就下
+                            '预发布版：不强制，同一个版本只提醒一次
+                            If result.Tag = LastPreNotifiedTag Then Return
+                            LastPreNotifiedTag = result.Tag
                             If MyMsgBox($"发现预发布版 {result.Tag}（当前 {VersionBaseName}），可以尝鲜，也可以等正式版发布。{vbCrLf}是否前往 GitHub 下载？",
                                         "发现预发布版", "前往下载", "稍后") = 1 Then OpenWebsite(result.Url)
                         Else
-                            '正式版：强制更新
+                            '正式版：强制更新，只提示一次
+                            If UpdateRequired Then Return
                             UpdateRequired = True
                             UpdateRequiredUrl = result.Url
                             MyMsgBox($"PCL OS 已发布正式版 {result.Tag}，当前版本 {VersionBaseName} 需要更新后才能启动游戏。",
