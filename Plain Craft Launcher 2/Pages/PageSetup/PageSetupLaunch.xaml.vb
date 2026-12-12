@@ -1,8 +1,4 @@
 ﻿Public Class PageSetupLaunch
-    Private Sub BtnIotaOpenPage_Click() Handles BtnIotaOpenPage.Click
-        FrmMain.PageChange(FormMain.PageType.Iota)
-    End Sub
-
     Private Sub PageSetupLaunch_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         '重复加载部分
         PanBack.ScrollToHome()

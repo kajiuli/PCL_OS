@@ -1160,23 +1160,23 @@ Public Class FormMain
         ''' <summary>
         ''' 版本选择。这是一个副页面。
         ''' </summary>
-        InstanceSelect = 5
+        InstanceSelect = 6
         ''' <summary>
         ''' 下载管理。这是一个副页面。
         ''' </summary>
-        DownloadManager = 6
+        DownloadManager = 7
         ''' <summary>
         ''' 版本设置。这是一个副页面。
         ''' </summary>
-        InstanceSetup = 7
+        InstanceSetup = 8
         ''' <summary>
         ''' 社区资源详情。这是一个副页面。
         ''' </summary>
-        ResourceDetail = 8
+        ResourceDetail = 9
         ''' <summary>
         ''' 帮助详情。这是一个副页面。
         ''' </summary>
-        HelpDetail = 9
+        HelpDetail = 10
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。

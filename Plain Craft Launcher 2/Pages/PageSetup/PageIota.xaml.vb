@@ -64,7 +64,6 @@ Public Class PageIota
                                            RefreshOverview()
                                            RenderPlan()
                                            RefreshIgnoreRules()
-                                           RefreshRecords()
                                            LoadManifestAsync()
                                        End Sub
                 PanSources.Children.Add(item)
@@ -73,7 +72,6 @@ Public Class PageIota
             RefreshOverview()
             RenderPlan()
             RefreshIgnoreRules()
-            RefreshRecords()
             LoadManifestAsync()
         Finally
             IsRefreshing = False
@@ -485,82 +483,7 @@ Public Class PageIota
 
 #End Region
 
-#Region "记录与恢复点"
 
-    Private Sub BtnRecordsRefresh_Click() Handles BtnRecordsRefresh.Click
-        RefreshRecords()
-    End Sub
-
-    Private Sub RefreshRecords()
-        PanHistory.Children.Clear()
-        PanBackups.Children.Clear()
-        Dim entries = LoadIotaHistory().OfType(Of JObject)().Reverse().Take(15).ToList()
-        If entries.Count = 0 Then
-            AddTextLine(PanHistory, "还没有同步记录。")
-        Else
-            For Each entry In entries
-                AddTextLine(PanHistory,
-                            $"{entry("time")}  {entry("result")}  {entry("fileCount")} 个文件  {entry("message")}",
-                            0.75, 12)
-            Next
-        End If
-        If SelectedIndex < 0 OrElse SelectedIndex >= Sources.Count Then
-            AddTextLine(PanBackups, "请先选择同步源。")
-            Return
-        End If
-        Dim path = ""
-        Try
-            path = ResolveInstancePath(Sources(SelectedIndex))
-        Catch ex As Exception
-            Logger.Warn(ex, "解析恢复点目录失败")
-        End Try
-        If path = "" Then
-            AddTextLine(PanBackups, "尚未绑定实例目录。")
-            Return
-        End If
-        Dim points = LoadBackupPoints(path)
-        If points.Count = 0 Then
-            AddTextLine(PanBackups, "还没有恢复点。")
-            Return
-        End If
-        For Each point In points.Take(10)
-            Dim target = point
-            Dim row As New Grid With {.Margin = New Thickness(0, 2, 0, 2)}
-            row.ColumnDefinitions.Add(New ColumnDefinition With {.Width = New GridLength(1, GridUnitType.Star)})
-            row.ColumnDefinitions.Add(New ColumnDefinition With {.Width = GridLength.Auto})
-            Dim text As New TextBlock With {
-                .Text = $"{target.CreatedAt}   {target.EntryCount} 个条目",
-                .VerticalAlignment = VerticalAlignment.Center,
-                .TextTrimming = TextTrimming.CharacterEllipsis}
-            Grid.SetColumn(text, 0)
-            Dim button As New MyButton With {.Text = "恢复", .MinWidth = 70, .Height = 26}
-            Grid.SetColumn(button, 1)
-            AddHandler button.Click, Sub(sender As Object, e As MouseButtonEventArgs) RestorePoint(target)
-            row.Children.Add(text)
-            row.Children.Add(button)
-            PanBackups.Children.Add(row)
-        Next
-    End Sub
-
-    Private Sub RestorePoint(point As IotaBackupPoint)
-        If MyMsgBox($"确定要恢复到 {point.CreatedAt} 的同步前状态吗？{vbCrLf}同名文件会被覆盖。",
-                    "恢复备份", "恢复", "取消", IsWarn:=True) <> 1 Then Return
-        RunInThread(Sub()
-                        Try
-                            RestoreBackupPoint(point)
-                            RunInUi(Sub()
-                                        CurrentPlan = Nothing
-                                        RefreshSources()
-                                    End Sub)
-                        Catch ex As Exception
-                            RunInUi(Sub()
-                                        MyMsgBox("恢复失败：" & ex.Message, "恢复失败", IsWarn:=True)
-                                    End Sub)
-                        End Try
-                    End Sub)
-    End Sub
-
-#End Region
 
 #Region "工具"
 
