@@ -4,6 +4,8 @@
         '重复加载部分
         PanBack.ScrollToHome()
         ThemeCheckAll(True)
+        '正式版中未赞助时遮挡主题颜色选择
+        If BuildType = BuildTypes.Release Then PanLauncherHide.Visibility = Visibility.Visible
         If ThemeDontClick <> 0 Then
             Dim NewText As String = Nothing
             Select Case ThemeDontClick

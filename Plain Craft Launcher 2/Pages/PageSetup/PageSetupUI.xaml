@@ -83,6 +83,13 @@
                             <TextBlock Grid.Column="4" Grid.Row="2" x:Name="LabLauncherTheme11Click" Background="{StaticResource ColorBrushSemiTransparent}" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="14" 
                                               Grid.Column="5" Grid.Row="2" Text="自定义" x:Name="RadioLauncherTheme14" IsEnabled="False" ToolTip="需要解锁五个隐藏主题" ToolTipService.ShowOnDisabled="True" />
+                            <Border x:Name="PanLauncherHide" Grid.RowSpan="3" Grid.ColumnSpan="6" Background="#EEF5F6F8" CornerRadius="8" Visibility="Collapsed" Margin="-4,-24,-4,0">
+                                <StackPanel Margin="14,10" VerticalAlignment="Center">
+                                    <TextBlock TextWrapping="Wrap" Text="支持一下 PCL OS，就能解锁主题颜色更换功能啦。&#xa;多亏了大家的支持，PCL OS 才能在免费、无任何广告的情况下持续更新（磕头）。" />
+                                    <local:MyButton x:Name="BtnLauncherHideDonate" Text="支持 PCL OS 开发！" Height="32" Width="190" Margin="0,10,0,0" HorizontalAlignment="Center" ColorType="Highlight"
+                                                    local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://afdian.com/a/kajiuli" />
+                                </StackPanel>
+                            </Border>
                         </Grid>
                         <local:MyCheckBox local:SettingService.Key="UiLauncherLogo" Text="打开启动器时显示 PCL 图标" Margin="-1,0,0,1" Height="22" />
                     </StackPanel>
