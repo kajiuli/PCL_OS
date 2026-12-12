@@ -209,12 +209,12 @@ Public Module ModIotaSync
     End Sub
 
     Public Function GetOptionalSelections(source As JObject) As JObject
-        Dim optional = TryCast(source("optional"), JObject)
-        If optional Is Nothing Then
-            optional = New JObject()
-            source("optional") = optional
+        Dim optionalSel = TryCast(source("optional"), JObject)
+        If optionalSel Is Nothing Then
+            optionalSel = New JObject()
+            source("optional") = optionalSel
         End If
-        Return optional
+        Return optionalSel
     End Function
 
     Public Sub SaveIgnoredSelections(source As JObject, rules As IEnumerable(Of String))
@@ -412,14 +412,14 @@ Public Module ModIotaSync
         Dim result As New List(Of JObject)
         Dim files = TryCast(manifest("files"), JArray)
         If files Is Nothing Then Return result
-        Dim optional = GetOptionalSelections(source)
+        Dim optionalSel = GetOptionalSelections(source)
         Dim rules = GetIgnoredRules(source)
         For Each item In files.OfType(Of JObject)()
             Dim relative = item("path").ToString().Replace("\"c, "/"c)
             If IsIgnored(relative, rules) Then Continue For
             Dim side = If(item("side") Is Nothing, 0, CInt(item("side")))
             If side = 1 Then
-                If optional(relative) IsNot Nothing AndAlso Not CBool(optional(relative)) Then Continue For
+                If optionalSel(relative) IsNot Nothing AndAlso Not CBool(optionalSel(relative)) Then Continue For
             ElseIf side <> 0 Then
                 Continue For
             End If

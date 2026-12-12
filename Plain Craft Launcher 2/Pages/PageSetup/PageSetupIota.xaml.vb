@@ -204,7 +204,9 @@ Public Class PageSetupIota
                                         OpenExplorer(path)
                                     End Sub)
                         Catch ex As Exception
-                            RunInUi(Sub() MyMsgBox("生成诊断报告失败：" & ex.Message, "诊断", IsWarn:=True) End Sub)
+                            RunInUi(Sub()
+                                        MyMsgBox("生成诊断报告失败：" & ex.Message, "诊断", IsWarn:=True)
+                                    End Sub)
                         End Try
                     End Sub)
     End Sub
@@ -246,8 +248,11 @@ Public Class PageSetupIota
     Private Sub RenderPlan()
         PanPlan.Children.Clear()
         If CurrentPlan Is Nothing Then
-            LabPlanSummary.Text = If(SelectedIndex >= 0, "尚未扫描。点“扫描差异”后可以预览本次会新增、更新与删除的文件。",
-                                     "请先添加同步源。")
+            If SelectedIndex >= 0 Then
+                LabPlanSummary.Text = "尚未扫描。点「扫描差异」后可以预览本次会新增、更新与删除的文件。"
+            Else
+                LabPlanSummary.Text = "请先添加同步源。"
+            End If
             BarProgress.Value = 0
             LabProgress.Text = ""
             Return
@@ -379,7 +384,7 @@ Public Class PageSetupIota
             AddTextLine(PanOptional, "该服务器没有可选内容。")
             Return
         End If
-        Dim optional = GetOptionalSelections(source)
+        Dim optionalSel = GetOptionalSelections(source)
         For Each file In files
             Dim relative = file("path").ToString().Replace("\"c, "/"c)
             Dim key = relative
@@ -388,11 +393,11 @@ Public Class PageSetupIota
                 .Type = MyListItem.CheckType.CheckBox,
                 .Height = 34,
                 .FontSize = 13,
-                .Checked = (optional(key) Is Nothing OrElse CBool(optional(key)))}
+                .Checked = (optionalSel(key) Is Nothing OrElse CBool(optionalSel(key)))}
             AddHandler item.Changed, Sub(sender As Object, e As RouteEventArgs)
                                           If IsRefreshing Then Return
-                                          optional(key) = item.Checked
-                                          SaveOptionalSelections(source, optional)
+                                          optionalSel(key) = item.Checked
+                                          SaveOptionalSelections(source, optionalSel)
                                           CurrentPlan = Nothing
                                           RenderPlan()
                                       End Sub
@@ -411,17 +416,17 @@ Public Class PageSetupIota
     Private Sub SetAllOptional(value As Boolean)
         If SelectedIndex < 0 OrElse SelectedIndex >= Sources.Count Then Return
         Dim source = Sources(SelectedIndex)
-        Dim optional = GetOptionalSelections(source)
+        Dim optionalSel = GetOptionalSelections(source)
         IsRefreshing = True
         Try
             For Each item In PanOptional.Children.OfType(Of MyListItem)()
                 item.Checked = value
-                optional(item.Title) = value
+                optionalSel(item.Title) = value
             Next
         Finally
             IsRefreshing = False
         End Try
-        SaveOptionalSelections(source, optional)
+        SaveOptionalSelections(source, optionalSel)
         CurrentPlan = Nothing
         RenderPlan()
     End Sub
@@ -548,7 +553,9 @@ Public Class PageSetupIota
                                         RefreshSources()
                                     End Sub)
                         Catch ex As Exception
-                            RunInUi(Sub() MyMsgBox("恢复失败：" & ex.Message, "恢复失败", IsWarn:=True) End Sub)
+                            RunInUi(Sub()
+                                        MyMsgBox("恢复失败：" & ex.Message, "恢复失败", IsWarn:=True)
+                                    End Sub)
                         End Try
                     End Sub)
     End Sub
