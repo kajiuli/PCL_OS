@@ -9,14 +9,24 @@ on:
       - 'Plain Craft Launcher 2/**'
       - '.github/workflows/**'
   workflow_dispatch:
+    inputs:
+      configuration:
+        description: '要构建的版本（正式版自动触发，调试版需手动选择）'
+        required: true
+        default: Release
+        type: choice
+        options:
+          - Release
+          - Debug
+          - Release 与 Debug
 
 jobs:
-  build:
-    name: Build
+
+  # 正式版：push / PR 自动触发，也可以手动选 Release
+  release:
+    name: Release
+    if: github.event_name != 'workflow_dispatch' || startsWith(inputs.configuration, 'Release')
     runs-on: windows-latest
-    strategy:  
-       matrix:  
-         configuration: [Debug, Release]
 
     steps:
 
@@ -36,7 +46,7 @@ jobs:
       uses: microsoft/setup-msbuild@v3
       with:
         msbuild-architecture: x64
-    
+
     - name: Update Help
       run:  |
         Set-Location ..
@@ -49,13 +59,12 @@ jobs:
         Remove-Item PCL2Help -Recurse -Force
         Set-Location ${{ GITHUB.WORKSPACE }}
 
-
     - name: Replace
       run: |
         (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "")', 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "${{ secrets.CLIENT_ID }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
         (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")', 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "${{ secrets.CURSEFORGE_API_KEY }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
         (gc "Plain Craft Launcher 2\Modules\Base\ModBase.vb") -replace 'Public Const CommitHash As String = ""', 'Public Const CommitHash As String = "${{ github.sha }}"' | Out-File "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
-        
+
     - name: Restore NuGet Packages
       run: dotnet restore PCLCS\PCLCS.csproj
 
@@ -63,7 +72,7 @@ jobs:
       id: build
       continue-on-error: true
       run: |
-        msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -p:Configuration=${{ matrix.configuration }} *> build.log
+        msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -p:Configuration=Release *> build.log
         Get-Content build.log -Tail 40
 
     - name: Report Build Errors
@@ -81,5 +90,76 @@ jobs:
       if: steps.build.outcome == 'success'
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ matrix.configuration }} ${{ env.describe }}
-        path: Plain Craft Launcher 2\obj\${{ matrix.configuration }}\Plain Craft Launcher 2.exe
+        name: Release ${{ env.describe }}
+        path: Plain Craft Launcher 2\obj\Release\Plain Craft Launcher 2.exe
+
+  # 调试版：只有手动触发并选择 Debug / Release 与 Debug 时才运行
+  debug:
+    name: Debug
+    if: github.event_name == 'workflow_dispatch' && (inputs.configuration == 'Debug' || inputs.configuration == 'Release 与 Debug')
+    runs-on: windows-latest
+
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        fetch-depth: 1
+        submodules: true
+
+    - name: Set Describe
+      shell: bash
+      run: |
+          describe=`git describe --tags --always`
+          echo "describe=$describe" >> $GITHUB_ENV
+
+    - name: Setup MSBuild.exe
+      uses: microsoft/setup-msbuild@v3
+      with:
+        msbuild-architecture: x64
+
+    - name: Update Help
+      run:  |
+        Set-Location ..
+        git clone https://github.com/LTCatt/PCL2Help.git -b master --single-branch --depth 1
+        Set-Location PCL2Help
+        Remove-Item -Path *.* -Recurse -Force
+        Compress-Archive -Path .\* -DestinationPath .\Help.zip
+        Copy-Item -Path .\Help.zip -Destination "${{ GITHUB.WORKSPACE }}\Plain Craft Launcher 2\Resources\Help.zip" -Force
+        Set-Location ..
+        Remove-Item PCL2Help -Recurse -Force
+        Set-Location ${{ GITHUB.WORKSPACE }}
+
+    - name: Replace
+      run: |
+        (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "")', 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "${{ secrets.CLIENT_ID }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
+        (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")', 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "${{ secrets.CURSEFORGE_API_KEY }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
+        (gc "Plain Craft Launcher 2\Modules\Base\ModBase.vb") -replace 'Public Const CommitHash As String = ""', 'Public Const CommitHash As String = "${{ github.sha }}"' | Out-File "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
+
+    - name: Restore NuGet Packages
+      run: dotnet restore PCLCS\PCLCS.csproj
+
+    - name: Build
+      id: build
+      continue-on-error: true
+      run: |
+        msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -p:Configuration=Debug *> build.log
+        Get-Content build.log -Tail 40
+
+    - name: Report Build Errors
+      if: steps.build.outcome == 'failure'
+      run: |
+        $lines = Select-String -Path build.log -Pattern "error (BC|MC|MSB)\d+" | Select-Object -First 40
+        foreach ($l in $lines) {
+          $t = $l.Line.Trim()
+          if ($t.Length -gt 400) { $t = $t.Substring(0, 400) }
+          Write-Host "::error file=build.log::$t"
+        }
+        exit 1
+
+    - name: Upload a Build Artifact
+      if: steps.build.outcome == 'success'
+      uses: actions/upload-artifact@v7
+      with:
+        name: Debug ${{ env.describe }}
+        path: Plain Craft Launcher 2\obj\Debug\Plain Craft Launcher 2.exe
