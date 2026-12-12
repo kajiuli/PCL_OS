@@ -1,4 +1,4 @@
-Public Class PageLoginNide
+﻿Public Class PageLoginNide
     Private IsFirstLoad As Boolean = True
     ''' <summary>
     ''' 刷新页面显示的所有信息。
@@ -71,7 +71,11 @@ Public Class PageLoginNide
     End Sub
     Private Sub Btn_Click(sender As Object, e As EventArgs) Handles BtnLink.Click
         If BtnLink.Content = "注册账号" Then
-            OpenWebsite("https://login.mc-user.com:233/" & Settings.Get(Of String)("VersionServerNide", Instance:=McInstanceSelected) & "/register")
+            '未选择版本时不能去读版本独立设置（会空引用），回落到默认通行证服务器
+            Dim Server As String = If(IsNothing(McInstanceSelected), Settings.Get(Of String)("CacheNideServer"),
+                                      Settings.Get(Of String)("VersionServerNide", Instance:=McInstanceSelected))
+            If String.IsNullOrWhiteSpace(Server) Then Server = ModMain.NideServerId
+            OpenWebsite("https://login.mc-user.com:233/" & Server & "/register")
         Else
             OpenWebsite("https://login.mc-user.com:233/account/login")
         End If

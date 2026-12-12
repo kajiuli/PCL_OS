@@ -235,11 +235,16 @@ Public Class Settings
         ''' </summary>
         Public ValueCache As New ConcurrentDictionary(Of String, Object)
         Public Function GetCache(Instance As McInstance)
+            If Source = Sources.Instance AndAlso Instance Is Nothing Then
+                '版本独立设置缺少目标版本时不再抛空引用，返回空值（调用方自行回落）
+                Return Nothing
+            End If
             Dim Key As String = If(Source = Sources.Instance, Instance.PathVersion, "")
             Dim Result = Nothing
             Return If(ValueCache.TryGetValue(Key, Result), Result, Nothing)
         End Function
         Public Sub [Set](Value As Object, Instance As McInstance)
+            If Source = Sources.Instance AndAlso Instance Is Nothing Then Return
             Dim Key As String = If(Source = Sources.Instance, Instance.PathVersion, "")
             ValueCache(Key) = Value
         End Sub
@@ -248,6 +253,7 @@ Public Class Settings
         ''' 立即将当前的 Value 写入对应的注册表或文件。
         ''' </summary>
         Public Sub Save(Optional Instance As McInstance = Nothing)
+            If Source = Sources.Instance AndAlso Instance Is Nothing Then Return
             Dim Value As String = GetCache(Instance)
             Logger.Trace($"保存设置：{Key} {If(Encrypted, "", "= " & Value)}{If(Instance Is Nothing, "", $"（实例：{Instance?.PathVersion}）")}")
             If Encrypted Then

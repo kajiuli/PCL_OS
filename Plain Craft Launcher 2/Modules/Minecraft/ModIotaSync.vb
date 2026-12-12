@@ -1002,7 +1002,7 @@ Public Module ModIotaSync
                 lastError = ex
             End Try
         Next
-        Throw New Exception("无法连接同步服务器（已依次尝试主地址与备用地址）" &
+        Throw New Exception("无法连接同步服务器" &
                             If(lastError Is Nothing, "，请检查网络连接后重试。", "：" & lastError.Message))
     End Function
 
@@ -1014,8 +1014,34 @@ Public Module ModIotaSync
             Dim url = address.TrimEnd("/"c) & "/api/plugins/mslx-plugin-iota-sync/sync/" & endpoint
             If instanceId.HasValue Then url &= "?instanceId=" & instanceId.Value.ToString(Globalization.CultureInfo.InvariantCulture)
             Dim response = client.GetAsync(url).Result
-            response.EnsureSuccessStatusCode()
-            Return JObject.Parse(response.Content.ReadAsStringAsync().Result)
+            Dim body As String = ""
+            Try
+                body = response.Content.ReadAsStringAsync().Result
+            Catch ex As Exception
+                Logger.Warn(ex, "读取同步服务器响应失败")
+            End Try
+            If body Is Nothing Then body = ""
+            If Not response.IsSuccessStatusCode Then
+                '只看响应里是否明确写着 Unauthorized，不再单凭状态码 401 判定
+                Dim reason As String = If(response.ReasonPhrase, "")
+                Dim isUnauthorized As Boolean = reason.IndexOf("unauthorized", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                                                body.IndexOf("unauthorized", StringComparison.OrdinalIgnoreCase) >= 0
+                If isUnauthorized Then
+                    Throw New Exception("同步码错误或已失效，请向服主确认后重试。")
+                End If
+                Dim detail As String = ""
+                Try
+                    Dim json = JObject.Parse(body)
+                    detail = If(json("message")?.ToString(), If(json("error")?.ToString(), ""))
+                Catch ex As Exception
+                    '不是 JSON，就直接用原文
+                End Try
+                If detail = "" Then detail = body.Trim()
+                If detail.Length > 200 Then detail = detail.Substring(0, 200) & "…"
+                Throw New Exception($"服务器返回 {CInt(response.StatusCode)}" &
+                                    If(detail = "", If(reason = "", "。", $"（{reason}）。"), $"：{detail}"))
+            End If
+            Return JObject.Parse(body)
         End Using
     End Function
 
