@@ -56,7 +56,9 @@
                         <ColumnDefinition />
                         <ColumnDefinition Width="150" />
                     </Grid.ColumnDefinitions>
-                    <local:MyListItem Title="龙腾猫跃（LTCat）" Margin="-5,0,0,0" IsHitTestVisible="False" Grid.ColumnSpan="2" Info="Plain Craft Launcher (PCL2) 的作者，本项目基于其作品二次创作。" Grid.Row="0" Grid.Column="1" />
+                    <local:MyListItem Title="龙腾猫跃（LTCat）" Margin="-5,0,15,0" IsHitTestVisible="False" Info="Plain Craft Launcher (PCL2) 的作者，本项目基于其作品二次创作。" Grid.Row="0" Grid.Column="1" />
+                    <local:MyButton Text="赞助龙猫" Grid.Row="0" Grid.Column="2" Height="35"
+                                    local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://afdian.com/a/LTCat" />
                     <Image Source="/Plain Craft Launcher OS;component/Images/Heads/LTCat.jpg" Grid.Row="0" Margin="3">
                         <Image.Clip>
                             <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
