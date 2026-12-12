@@ -1,0 +1,119 @@
+name: Publish Version
+
+# 手动发版：编译 Release 版，打上版本标签并创建 GitHub Release。
+# 启动器的更新检查就是读这里的标签：
+#   不勾 Pre-release → 正式版，客户端会强制更新
+#   勾选 Pre-release → 预发布版，客户端只提示、不强制
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号，例如 1.0.0（会同步写进 ModBase.vb）'
+        required: true
+        default: '1.0.0'
+      prerelease:
+        description: '标记为预发布版（不强制更新）'
+        type: choice
+        options: ['false', 'true']
+        default: 'false'
+      note:
+        description: '更新说明，留空自动生成'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: windows-latest
+
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        fetch-depth: 1
+        submodules: true
+
+    - name: Setup MSBuild.exe
+      uses: microsoft/setup-msbuild@v3
+      with:
+        msbuild-architecture: x64
+
+    - name: Update Help
+      run:  |
+        Set-Location ..
+        git clone https://github.com/LTCatt/PCL2Help.git -b master --single-branch --depth 1
+        Set-Location PCL2Help
+        Remove-Item -Path *.* -Recurse -Force
+        Compress-Archive -Path .\* -DestinationPath .\Help.zip
+        Copy-Item -Path .\Help.zip -Destination "${{ GITHUB.WORKSPACE }}\Plain Craft Launcher 2\Resources\Help.zip" -Force
+        Set-Location ..
+        Remove-Item PCL2Help -Recurse -Force
+        Set-Location ${{ GITHUB.WORKSPACE }}
+
+    - name: Replace
+      run: |
+        (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "")', 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "${{ secrets.CLIENT_ID }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
+        (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")', 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "${{ secrets.CURSEFORGE_API_KEY }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
+        (gc "Plain Craft Launcher 2\Modules\Base\ModBase.vb") -replace 'Public Const CommitHash As String = ""', 'Public Const CommitHash As String = "${{ github.sha }}"' | Out-File "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
+
+    - name: Set Version
+      shell: pwsh
+      run: |
+        $v = "${{ inputs.version }}".Trim().TrimStart("v")
+        if ($v -notmatch '^\d+(\.\d+){0,3}$') { Write-Host "::error::版本号格式不对：$v"; exit 1 }
+        $path = "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
+        $text = Get-Content $path -Raw
+        $text = $text -replace 'Public Const VersionBaseName As String = "[^"]*"', "Public Const VersionBaseName As String = ""$v"""
+        Set-Content -Path $path -Value $text -NoNewline
+        "PCL_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+    - name: Restore NuGet Packages
+      run: dotnet restore PCLCS\PCLCS.csproj
+
+    - name: Build
+      id: build
+      continue-on-error: true
+      run: |
+        msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -p:Configuration=Release *> build.log
+        Get-Content build.log -Tail 40
+
+    - name: Report Build Errors
+      if: steps.build.outcome == 'failure'
+      run: |
+        $lines = Select-String -Path build.log -Pattern "error (BC|MC|MSB)\d+" | Select-Object -First 40
+        foreach ($l in $lines) {
+          $t = $l.Line.Trim()
+          if ($t.Length -gt 400) { $t = $t.Substring(0, 400) }
+          Write-Host "::error file=build.log::$t"
+        }
+        exit 1
+
+    - name: Publish Release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set -e
+        tag="${PCL_VERSION}"
+        note="${{ inputs.note }}"
+        if [ -z "$note" ]; then
+          note="构建于 $(date -u '+%Y-%m-%d %H:%M') UTC，提交 ${GITHUB_SHA:0:7}"
+        fi
+        exe="Plain Craft Launcher 2/obj/Release/Plain Craft Launcher OS.exe"
+        if [ ! -f "$exe" ]; then echo "::error::找不到编译产物 $exe"; exit 1; fi
+        cp "$exe" "PCL-OS-${tag}.exe"
+        pre=""
+        if [ "${{ inputs.prerelease }}" = "true" ]; then pre="--prerelease"; fi
+        if gh release view "$tag" >/dev/null 2>&1; then
+          gh release delete "$tag" --yes --cleanup-tag
+        fi
+        gh release create "$tag" "PCL-OS-${tag}.exe" \
+          --title "PCL OS ${tag}" \
+          --notes "$note" \
+          --target "$GITHUB_SHA" \
+          $pre
+        echo "已发布：https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}"

@@ -1,0 +1,60 @@
+name: Publish Announcement
+
+# 手动发布 / 更新启动器公告。
+# 公告存在 tag 为 announcement 的 Release 里：标题是公告标题，说明是公告正文。
+# 每次更新都会改动 Release 的 updated_at，客户端据此判断是新公告并弹一次。
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: '公告标题（标题里带“重要”或 important 时，客户端设为「仅重要通知」也会弹）'
+        required: true
+        default: '公告'
+      body:
+        description: '公告正文（支持多行）'
+        required: true
+        default: ''
+      publish_time:
+        description: '同时把发布时间写进正文开头'
+        type: choice
+        options: ['false', 'true']
+        default: 'true'
+
+permissions:
+  contents: write
+
+jobs:
+  announcement:
+    name: Announcement
+    runs-on: ubuntu-latest
+
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        fetch-depth: 1
+
+    - name: Publish
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TITLE: ${{ inputs.title }}
+        BODY: ${{ inputs.body }}
+      run: |
+        set -e
+        tag="announcement"
+        body="$BODY"
+        if [ "${{ inputs.publish_time }}" = "true" ]; then
+          body="$(printf '> 发布于 %s UTC\n\n%s' "$(date -u '+%Y-%m-%d %H:%M')" "$BODY")"
+        fi
+        if gh release view "$tag" >/dev/null 2>&1; then
+          gh release edit "$tag" --title "$TITLE" --notes "$body"
+          echo "已更新公告：https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}"
+        else
+          gh release create "$tag" \
+            --title "$TITLE" \
+            --notes "$body" \
+            --target "$GITHUB_SHA"
+          echo "已创建公告：https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}"
+        fi
