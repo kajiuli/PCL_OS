@@ -12,7 +12,42 @@
 
         ItemAboutPcl.Info = ItemAboutPcl.Info.Replace("%VERSION%", VersionDisplay).Replace("%VERSIONCODE%", VersionCode).Replace("%BRANCH%", CInt(BuildType))
 
+        '异步拉取爱发电赞助者名单（失败时保留界面上的固定名单）
+        LoadAfdianSponsors()
+
+
     End Sub
 
+    '爱发电创作者 ID（PCL OS 的赞助页）
+    Private Const AfdianUserId As String = "413149630dc11ef811a5254001e7c00"
+
+    Private Async Sub LoadAfdianSponsors()
+        Try
+            Using client As New System.Net.Http.HttpClient()
+                client.Timeout = TimeSpan.FromSeconds(12)
+                Dim url As String = "https://afdian.com/api/creator/get-sponsors?user_id=" & AfdianUserId & "&page=1&per_page=50"
+                Dim raw As String = Await client.GetStringAsync(url)
+                Dim root = Newtonsoft.Json.Linq.JObject.Parse(raw)
+                If root("ec") Is Nothing OrElse root("ec").ToString() <> "200" Then Return
+                Dim list = TryCast(root("data")("list"), Newtonsoft.Json.Linq.JArray)
+                If list Is Nothing OrElse list.Count = 0 Then Return
+                Dim names As New System.Collections.Generic.List(Of String)
+                For Each item In list
+                    Dim nameNode = item("user")("name")
+                    If nameNode IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(nameNode.ToString()) Then names.Add(nameNode.ToString())
+                Next
+                If names.Count = 0 Then Return
+                RunInUi(Sub()
+                            LabSponsorTip.Text = $"感谢以下 {names.Count} 位赞助者对 PCL OS 的支持！"
+                            PanSponsorNames.Children.Clear()
+                            For Each name In names
+                                PanSponsorNames.Children.Add(New TextBlock With {.Text = name, .Margin = New Thickness(0, 1.5, 6, 0)})
+                            Next
+                        End Sub)
+            End Using
+        Catch
+            '网络不可用或接口异常时忽略，继续显示固定名单
+        End Try
+    End Sub
 
 End Class
