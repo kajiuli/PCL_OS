@@ -11,6 +11,7 @@ Public Class PageIota
 
     Private Sources As New List(Of JObject)
     Private SelectedIndex As Integer = -1
+    Public Property CurrentSection As Integer = 0
     Private CurrentPlan As IotaSyncPlan
     Private CurrentManifest As JObject
     Private SyncRunning As Boolean
@@ -20,7 +21,7 @@ Public Class PageIota
 #Region "加载与刷新"
 
     Private Sub PageIota_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
-        PanBack.ScrollToHome()
+        SelectSection(CurrentSection)
         If Not IsProgressBound Then
             IsProgressBound = True
             AddHandler IotaSyncProgressChanged, AddressOf OnSyncProgressChanged
@@ -125,22 +126,18 @@ Public Class PageIota
 
 #End Region
 
-#Region "侧边栏定位"
+#Region "板块切换"
 
     ''' <summary>
-    ''' 点击左侧栏的板块时，滚动到对应卡片。
+    ''' 选择左侧栏的板块，右侧只显示对应的卡片。
     ''' </summary>
-    Public Sub ScrollToSection(Index As Integer)
-        Dim Card As FrameworkElement = Nothing
-        Select Case Index
-            Case 0 : Card = CardSource
-            Case 1 : Card = CardOverview
-            Case 2 : Card = CardPlan
-            Case 3 : Card = CardIgnore
-        End Select
-        If Card Is Nothing Then Return
-        Dim Pos = Card.TranslatePoint(New Point(0, 0), PanMain).Y
-        PanBack.ScrollToVerticalOffset(Math.Max(0, Pos - 15))
+    Public Sub SelectSection(Index As Integer)
+        CurrentSection = Index
+        Dim Cards = {CardSource, CardOverview, CardPlan, CardIgnore}
+        For i = 0 To Cards.Length - 1
+            Cards(i).Visibility = If(i = Index, Visibility.Visible, Visibility.Collapsed)
+        Next
+        PanBack.ScrollToHome()
     End Sub
 
 #End Region
