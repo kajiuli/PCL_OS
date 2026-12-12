@@ -1,4 +1,4 @@
-Imports System.Security.Cryptography
+﻿Imports System.Security.Cryptography
 
 Public Class Settings
 
@@ -61,7 +61,7 @@ Public Class Settings
         New Setting("CacheNideName", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("CacheNideUsername", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("CacheNidePass", "", Source:=Sources.Registry, Encrypted:=True),
-        New Setting("CacheNideServer", "", Source:=Sources.Registry, Encrypted:=True),
+        New Setting("CacheNideServer", ModMain.NideServerId, Source:=Sources.Registry, Encrypted:=True),
         New Setting("CacheAuthAccess", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("CacheAuthClient", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("CacheAuthUuid", "", Source:=Sources.Registry, Encrypted:=True),
@@ -80,8 +80,8 @@ Public Class Settings
         New Setting("LoginNidePass", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("LoginAuthEmail", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("LoginAuthPass", "", Source:=Sources.Registry, Encrypted:=True),
-        New Setting("LoginType", McLoginType.Legacy, Source:=Sources.Registry),
-        New Setting("LoginPageType", 0),
+        New Setting("LoginType", McLoginType.Nide, Source:=Sources.Registry),
+        New Setting("LoginPageType", 3),
         New Setting("LaunchSkinID", "", Source:=Sources.Registry, OnChanged:=Sub() PageLaunchLeft.SkinLegacy.Start()),
         New Setting("LaunchSkinType", 0, Source:=Sources.Registry, OnChanged:=AddressOf PageSetupLaunch.UpdateSkinType),
         New Setting("LaunchSkinSlim", False, Source:=Sources.Registry),
@@ -190,8 +190,8 @@ Public Class Settings
         New Setting("VersionArgumentJavaV2", 0, Source:=Sources.Instance),
         New Setting("VersionArgumentJavaRange", "", Source:=Sources.Instance),
         New Setting("VersionServerEnter", "", Source:=Sources.Instance),
-        New Setting("VersionServerLogin", 0, Source:=Sources.Instance, OnChanged:=AddressOf PageInstanceSetup.OnVersionServerLoginChanged),
-        New Setting("VersionServerNide", "", Source:=Sources.Instance),
+        New Setting("VersionServerLogin", 3, Source:=Sources.Instance, OnChanged:=AddressOf PageInstanceSetup.OnVersionServerLoginChanged),
+        New Setting("VersionServerNide", ModMain.NideServerId, Source:=Sources.Instance),
         New Setting("VersionServerAuthRegister", "", Source:=Sources.Instance),
         New Setting("VersionServerAuthName", "", Source:=Sources.Instance),
         New Setting("VersionServerAuthServer", "", Source:=Sources.Instance)

@@ -4,6 +4,11 @@ Imports System.Windows.Threading
 
 Public Module ModMain
 
+    ''' <summary>
+    ''' 统一通行证服务器 ID，写死在代码里作为默认登录方式。
+    ''' </summary>
+    Public Const NideServerId As String = "d20f1ab9de1a11f09215e04acd26563f"
+
 #Region "弹出提示"
 
     ''' <summary>
