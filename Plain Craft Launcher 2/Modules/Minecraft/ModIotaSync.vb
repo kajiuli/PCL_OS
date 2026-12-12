@@ -25,6 +25,12 @@ Public Module ModIotaSync
     Private Cancellation As CancellationTokenSource
     Private LastFailed As String = ""
 
+    '===== 服务器地址（固定在代码里，绝不写入配置文件）=====
+    Private Const IotaAddressPrimary As String = "https://server.kajiuli.os.kg"
+    Private Const IotaAddressBackup As String = "https://mslx.57016298.xyz"
+    Private ReadOnly IotaAddressLock As New Object
+    Private IotaServerAddress As String = ""
+
 #Region "同步计划模型"
 
     Public Enum IotaPlanKind
@@ -120,6 +126,7 @@ Public Module ModIotaSync
         Public Ok As Boolean
         Public Latency As Integer
         Public InstanceName As String = ""
+        Public Address As String = ""
         Public Message As String = ""
     End Class
 
@@ -130,7 +137,13 @@ Public Module ModIotaSync
     Public Function LoadSources() As JArray
         SyncLock ConfigLock
             Try
-                If IO.File.Exists(ConfigPath) Then Return JArray.Parse(IO.File.ReadAllText(ConfigPath, Encoding.UTF8))
+                If IO.File.Exists(ConfigPath) Then
+                    Dim loaded = JArray.Parse(IO.File.ReadAllText(ConfigPath, Encoding.UTF8))
+                    For Each item In loaded.OfType(Of JObject)()
+                        item.Remove("address") '服务器地址只保存在代码里
+                    Next
+                    Return loaded
+                End If
             Catch ex As Exception
                 Logger.Warn(ex, "读取 Iota 同步源失败")
             End Try
@@ -141,6 +154,9 @@ Public Module ModIotaSync
     Public Sub SaveSources(sources As JArray)
         SyncLock ConfigLock
             Try
+                For Each item In sources.OfType(Of JObject)()
+                    item.Remove("address") '不把服务器地址写进配置
+                Next
                 IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(ConfigPath))
                 Dim temp = ConfigPath & ".new"
                 IO.File.WriteAllText(temp, sources.ToString(Newtonsoft.Json.Formatting.Indented), Encoding.UTF8)
@@ -151,38 +167,15 @@ Public Module ModIotaSync
         End SyncLock
     End Sub
 
-    Public Function NormalizeSourceAddress(address As String) As String
-        address = If(address, "").Trim()
-        If Not address.Contains("://") Then address = "http://" & address
-        Dim uri As Uri = Nothing
-        If Not Uri.TryCreate(address, UriKind.Absolute, uri) OrElse
-           (uri.Scheme <> Uri.UriSchemeHttp AndAlso uri.Scheme <> Uri.UriSchemeHttps) Then
-            Throw New Exception("同步地址必须是有效的 HTTP 或 HTTPS 绝对地址")
-        End If
-        Return address.TrimEnd("/"c)
-    End Function
-
     Public Function SourceMatches(left As JObject, right As JObject) As Boolean
         If left Is Nothing OrElse right Is Nothing Then Return False
-        Return String.Equals(If(left("address")?.ToString(), ""), If(right("address")?.ToString(), ""),
-                             StringComparison.OrdinalIgnoreCase) AndAlso
-               If(left("instanceId")?.ToString(), "") = If(right("instanceId")?.ToString(), "")
+        Return If(left("instanceId")?.ToString(), "") = If(right("instanceId")?.ToString(), "")
     End Function
 
     Public Sub RemoveSource(index As Integer)
         Dim sources = LoadSources()
         If index < 0 OrElse index >= sources.Count Then Return
         sources.RemoveAt(index)
-        SaveSources(sources)
-        ClearManifestCache()
-    End Sub
-
-    Public Sub RemoveSource(address As String, instanceId As String)
-        Dim sources = LoadSources()
-        For i = sources.Count - 1 To 0 Step -1
-            If String.Equals(sources(i)("address")?.ToString(), address, StringComparison.OrdinalIgnoreCase) AndAlso
-               sources(i)("instanceId")?.ToString() = instanceId Then sources.RemoveAt(i)
-        Next
         SaveSources(sources)
         ClearManifestCache()
     End Sub
@@ -283,15 +276,12 @@ Public Module ModIotaSync
     End Sub
 
     Public Sub AddSourceInteractive()
-        Dim address = MyMsgBoxInput("添加同步源",
-            "请输入同步服务根地址。支持 PassNat、FRP、端口映射、反向代理、内网地址或公网域名。",
-            "http://", Nothing, "http://")
-        If String.IsNullOrWhiteSpace(address) Then Return
-        Dim code = MyMsgBoxInput("添加同步源", "请输入长期同步码。同步码只保存在本机。", "", Nothing, "同步码")
+        Dim code = MyMsgBoxInput("添加同步源",
+            "请输入服务器提供的长期同步码。服务器地址已内置，不需要填写。", "", Nothing, "同步码")
         If String.IsNullOrWhiteSpace(code) Then Return
+        code = code.Trim()
         Try
-            address = NormalizeSourceAddress(address)
-            Dim info = RequestJson(address, code, "source")
+            Dim info = IotaRequest(code, "source")
             Dim instanceId As Integer
             Dim instanceName As String
             If info("global") IsNot Nothing AndAlso CBool(info("global")) AndAlso TypeOf info("instances") Is JArray Then
@@ -306,16 +296,16 @@ Public Module ModIotaSync
                 Dim picked = available(selected.Value)
                 instanceId = CInt(picked("instanceId"))
                 instanceName = picked("instanceName").ToString()
-                info = RequestJson(address, code, "source", instanceId)
+                info = IotaRequest(code, "source", instanceId)
             Else
                 If info("instanceId") Is Nothing Then Throw New Exception("同步服务没有返回有效的服务器实例。")
                 instanceId = CInt(info("instanceId"))
                 instanceName = If(info("instanceName")?.ToString(), "服务器 " & instanceId)
             End If
-            Dim manifest = RequestJson(address, code, "manifest", instanceId)
+            Dim manifest = IotaRequest(code, "manifest", instanceId)
             Dim sources = LoadSources()
             Dim source As New JObject From {
-                {"address", address}, {"code", code}, {"instanceId", instanceId},
+                {"code", code}, {"instanceId", instanceId},
                 {"instanceName", instanceName}, {"optional", New JObject()}, {"ignored", New JArray()},
                 {"instancePath", JValue.CreateNull()}, {"lastReleaseId", ""}, {"lastStatus", ""},
                 {"lastCheckedAt", ""}, {"lastSyncedAt", ""}}
@@ -359,7 +349,7 @@ Public Module ModIotaSync
             MyMsgBox("尚未添加同步源。", "PCL IO")
             Return
         End If
-        Dim text = String.Join(vbCrLf, sources.Select(Function(x, i) $"{i + 1}. {x("instanceName")}  {x("address")}"))
+        Dim text = String.Join(vbCrLf, sources.Select(Function(x, i) $"{i + 1}. {x("instanceName")}"))
         If MyMsgBox(text & vbCrLf & vbCrLf & "是否清空全部同步源？", "同步源管理", "保留", "全部清空") = 2 Then
             SaveSources(New JArray())
             ClearManifestCache()
@@ -396,11 +386,11 @@ Public Module ModIotaSync
     End Sub
 
     Public Function GetSourceManifest(source As JObject) As JObject
-        Dim key = If(source("address")?.ToString(), "") & "|" & If(source("instanceId")?.ToString(), "")
+        Dim key = If(source("instanceId")?.ToString(), "")
         SyncLock ManifestLock
             If ManifestCache.ContainsKey(key) Then Return ManifestCache(key)
         End SyncLock
-        Dim manifest = RequestJson(source("address").ToString(), source("code").ToString(), "manifest", CInt(source("instanceId")))
+        Dim manifest = IotaRequest(source("code").ToString(), "manifest", CInt(source("instanceId")))
         SyncLock ManifestLock
             ManifestCache(key) = manifest
         End SyncLock
@@ -635,19 +625,16 @@ Public Module ModIotaSync
             Try
                 Dim history = LoadIotaHistory()
                 Dim sourceName As String = ""
-                Dim address As String = ""
                 Dim releaseId As String = ""
                 If plan IsNot Nothing Then
                     releaseId = If(plan.ReleaseId, "")
                     If plan.Source IsNot Nothing Then
                         sourceName = If(plan.Source("instanceName")?.ToString(), "")
-                        address = If(plan.Source("address")?.ToString(), "")
                     End If
                 End If
                 history.Add(New JObject From {
                     {"time", Date.Now.ToString("yyyy-MM-dd HH:mm:ss")},
                     {"source", sourceName},
-                    {"address", address},
                     {"releaseId", releaseId},
                     {"result", result},
                     {"fileCount", fileCount},
@@ -936,6 +923,76 @@ Public Module ModIotaSync
 
 #Region "网络请求"
 
+    ''' <summary>当前使用的服务器地址。未确定时按“主地址 → 备用地址”的顺序探测。</summary>
+    Public Function CurrentIotaAddress() As String
+        SyncLock IotaAddressLock
+            If IotaServerAddress <> "" Then Return IotaServerAddress
+        End SyncLock
+        For Each candidate As String In {IotaAddressPrimary, IotaAddressBackup}
+            If ProbeIotaAddress(candidate) Then
+                SyncLock IotaAddressLock
+                    IotaServerAddress = candidate
+                End SyncLock
+                Return candidate
+            End If
+        Next
+        Return IotaAddressPrimary
+    End Function
+
+    ''' <summary>丢弃已探测到的地址，下次请求会重新从主地址开始试。</summary>
+    Public Sub ResetIotaAddress()
+        SyncLock IotaAddressLock
+            IotaServerAddress = ""
+        End SyncLock
+    End Sub
+
+    ''' <summary>探测服务器是否在线：只要拿到任意 HTTP 响应就算在线（401、404 也算）。</summary>
+    Private Function ProbeIotaAddress(address As String) As Boolean
+        Try
+            Using client As New HttpClient()
+                client.Timeout = TimeSpan.FromSeconds(6)
+                Using response = client.GetAsync(address.TrimEnd("/"c) & "/api/plugins/mslx-plugin-iota-sync/sync/source").Result
+                    Return True
+                End Using
+            End Using
+        Catch ex As Exception
+            Logger.Warn(ex, "同步服务器不可达：" & address)
+            Return False
+        End Try
+    End Function
+
+    ''' <summary>按主地址优先、备用地址兜底的顺序请求同步接口。</summary>
+    Private Function IotaRequest(code As String, endpoint As String, Optional instanceId As Integer? = Nothing) As JObject
+        '先试上次成功的地址
+        Dim cached As String
+        SyncLock IotaAddressLock
+            cached = IotaServerAddress
+        End SyncLock
+        If cached <> "" Then
+            Try
+                Return RequestJson(cached, code, endpoint, instanceId)
+            Catch ex As Exception
+                Logger.Warn(ex, "同步服务器请求失败，改为重新探测：" & cached)
+                ResetIotaAddress()
+            End Try
+        End If
+        Dim lastError As Exception = Nothing
+        For Each candidate As String In {IotaAddressPrimary, IotaAddressBackup}
+            If Not ProbeIotaAddress(candidate) Then Continue For
+            Try
+                Dim result = RequestJson(candidate, code, endpoint, instanceId)
+                SyncLock IotaAddressLock
+                    IotaServerAddress = candidate
+                End SyncLock
+                Return result
+            Catch ex As Exception
+                lastError = ex
+            End Try
+        Next
+        Throw New Exception("无法连接同步服务器（已依次尝试主地址与备用地址）" &
+                            If(lastError Is Nothing, "，请检查网络连接后重试。", "：" & lastError.Message))
+    End Function
+
     Private Function RequestJson(address As String, code As String, endpoint As String,
                                  Optional instanceId As Integer? = Nothing) As JObject
         Using client As New HttpClient()
@@ -953,18 +1010,19 @@ Public Module ModIotaSync
         Dim result As New IotaTestResult()
         Try
             If source Is Nothing Then Throw New Exception("同步源不存在")
-            If source("address") Is Nothing OrElse source("code") Is Nothing Then Throw New Exception("同步源缺少地址或同步码")
+            If source("code") Is Nothing Then Throw New Exception("同步源缺少同步码")
             Dim instanceId As Integer? = Nothing
             If source("instanceId") IsNot Nothing Then instanceId = CInt(source("instanceId"))
             Dim watch = Stopwatch.StartNew()
-            Dim info = RequestJson(source("address").ToString(), source("code").ToString(), "source")
+            Dim info = IotaRequest(source("code").ToString(), "source")
             If info("instanceName") IsNot Nothing Then result.InstanceName = info("instanceName").ToString()
-            Dim manifest = RequestJson(source("address").ToString(), source("code").ToString(), "manifest", instanceId)
+            Dim manifest = IotaRequest(source("code").ToString(), "manifest", instanceId)
             If manifest("instanceName") IsNot Nothing Then result.InstanceName = manifest("instanceName").ToString()
             watch.Stop()
             result.Ok = True
             result.Latency = CInt(watch.ElapsedMilliseconds)
-            result.Message = "地址、同步码、实例与 manifest 清单均可正常访问"
+            result.Address = CurrentIotaAddress()
+            result.Message = "同步码、实例与 manifest 清单均可正常访问"
         Catch ex As Exception
             result.Ok = False
             result.Message = ex.Message
@@ -997,7 +1055,7 @@ Public Module ModIotaSync
                 Using client As New HttpClient()
                     client.Timeout = TimeSpan.FromMinutes(10)
                     client.DefaultRequestHeaders.Add("X-Iota-Sync-Code", source("code").ToString())
-                    Dim url = source("address").ToString().TrimEnd("/"c) &
+                    Dim url = CurrentIotaAddress().TrimEnd("/"c) &
                               "/api/plugins/mslx-plugin-iota-sync/sync/files/" &
                               String.Join("/", relative.Split("/"c).Select(Function(x) Uri.EscapeDataString(x)))
                     url &= "?instanceId=" & CInt(source("instanceId")).ToString(Globalization.CultureInfo.InvariantCulture)
@@ -1058,7 +1116,7 @@ Public Module ModIotaSync
             Return builder.ToString()
         End If
         builder.AppendLine("同步源：" & If(source("instanceName")?.ToString(), ""))
-        builder.AppendLine("地址：" & If(source("address")?.ToString(), ""))
+        builder.AppendLine("服务器：" & CurrentIotaAddress() & "（内置地址，不写入配置）")
         builder.AppendLine("实例：" & If(source("instanceId")?.ToString(), ""))
         builder.AppendLine("绑定目录：" & ResolveInstancePath(source))
         Dim code = If(source("code")?.ToString(), "")

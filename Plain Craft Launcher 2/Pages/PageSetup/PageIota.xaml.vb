@@ -566,7 +566,7 @@ Public Class PageIota
 
     Private Function SourceInfoText(source As JObject) As String
         Dim parts As New List(Of String)
-        parts.Add(If(source("address")?.ToString(), ""))
+        parts.Add("实例 #" & If(source("instanceId")?.ToString(), "?"))
         Dim path = ""
         Try
             path = ResolveInstancePath(source)
