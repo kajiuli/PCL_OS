@@ -1,4 +1,4 @@
-'由于包含加解密等安全信息，本文件中的部分代码已被删除
+﻿'由于包含加解密等安全信息，本文件中的部分代码已被删除
 
 Friend Module ModSecret
 
@@ -144,8 +144,65 @@ Friend Module ModSecret
 
 #Region "更新"
 
+''' <summary>更新检查使用的 GitHub 仓库。</summary>
+    Friend Const UpdateRepo As String = "kajiuli/PCL_OS"
+
+    Private IsUpdateCheckedSilently As Boolean = False
+
     Friend Sub UpdateCheckByButton()
-        Hint("该版本中不包含更新功能……")
+        RunInThread(Sub()
+                        Try
+                            ShowUpdateResult(FetchLatestRelease(), True)
+                        Catch ex As Exception
+                            Logger.Warn(ex, "检查启动器更新失败")
+                            RunInUi(Sub() MyMsgBox("检查更新失败：" & ex.Message & vbCrLf & "请检查网络连接，或稍后再试。", "检查更新失败", IsWarn:=True))
+                        End Try
+                    End Sub)
+    End Sub
+
+    ''' <summary>启动时静默检查一次更新，有更新才提示。</summary>
+    Friend Sub UpdateCheckSilent()
+        If IsUpdateCheckedSilently Then Return
+        IsUpdateCheckedSilently = True
+        '0 自动下载 / 1 显示提示 / 2 仅重大更新 / 3 关闭
+        If Settings.Get(Of Integer)("SystemSystemUpdate") = 3 Then Return
+        RunInThread(Sub()
+                        Try
+                            ShowUpdateResult(FetchLatestRelease(), False)
+                        Catch ex As Exception
+                            Logger.Warn(ex, "静默检查启动器更新失败")
+                        End Try
+                    End Sub)
+    End Sub
+
+    Private Class UpdateRelease
+        Public Tag As String = ""
+        Public Version As Version
+        Public Url As String = ""
+    End Class
+
+    Private Function FetchLatestRelease() As UpdateRelease
+        Dim json As JObject = NetRequestByClientRetry($"https://api.github.com/repos/{UpdateRepo}/releases/latest", RequireJson:=True).DeserializeJson()
+        Dim result As New UpdateRelease With {.Tag = If(json("tag_name")?.ToString(), "").TrimStart("v"c)}
+        If result.Tag = "" Then Throw New Exception("GitHub 没有返回有效的版本号")
+        Dim pure As String = result.Tag.Split(New Char() {"-"c, "+"c})(0)
+        Dim parsed As Version = Nothing
+        If Not Version.TryParse(pure, parsed) Then Throw New Exception($"无法识别的版本号：{result.Tag}")
+        result.Version = parsed
+        result.Url = If(json("html_url")?.ToString(), $"https://github.com/{UpdateRepo}/releases")
+        Return result
+    End Function
+
+    Private Sub ShowUpdateResult(result As UpdateRelease, ShowWhenNewest As Boolean)
+        RunInUi(Sub()
+                    Dim current As Version = Version.Parse(VersionBaseName)
+                    If result.Version > current Then
+                        If MyMsgBox($"发现新版本 {result.Tag}（当前 {VersionBaseName}），是否前往 GitHub 下载？",
+                                    "发现新版本", "前往下载", "稍后") = 1 Then OpenWebsite(result.Url)
+                    ElseIf ShowWhenNewest Then
+                        MyMsgBox($"当前已是最新版本（{VersionBaseName}）。", "检查更新", "我知道了")
+                    End If
+                End Sub)
     End Sub
 
     Friend IsUpdateWaitingRestart As Boolean = False

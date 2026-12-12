@@ -1,4 +1,4 @@
-Imports System.Windows.Threading
+﻿Imports System.Windows.Threading
 
 Public Class PageLaunchLeft
 
@@ -601,6 +601,10 @@ Finish:
     Public Shared SkinLoaders As New List(Of LoaderTask(Of (String, String), String)) From {SkinMs, SkinLegacy, SkinNide, SkinAuth}
 
 #End Region
+
+    Private Sub PageLaunchLeft_Loaded_UpdateCheck(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+        UpdateCheckSilent()
+    End Sub
 
     '版本选择按钮
     Private Sub BtnVersion_Click() Handles BtnVersion.Click
