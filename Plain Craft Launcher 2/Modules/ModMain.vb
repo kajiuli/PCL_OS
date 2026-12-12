@@ -401,6 +401,9 @@ EndHint:
     '同步页面
     Public FrmIota As PageIota
     Public FrmIotaLeft As PageIotaLeft
+    Public FrmIotaOverview As PageIotaOverview
+    Public FrmIotaPlan As PageIotaPlan
+    Public FrmIotaOptional As PageIotaOptional
 
     Public FrmOtherLeft As PageOtherLeft
     Public FrmOtherHelp As PageOtherHelp

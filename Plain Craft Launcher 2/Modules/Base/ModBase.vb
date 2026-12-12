@@ -16,6 +16,18 @@ Public Module ModBase
 
     '版本信息
     Public Const VersionDisplay As String = BuildTypeDisplay & " " & VersionBaseName
+    ''' <summary>
+    ''' 把 Release 标签清洗成纯版本号，支持 Live-0.0.2、v0.0.2、0.0.2-beta 等写法。
+    ''' </summary>
+    Public Function CleanVersionTag(Tag As String) As String
+        If String.IsNullOrWhiteSpace(Tag) Then Return ""
+        Dim Result As String = Tag.Trim()
+        If Result.StartsWith("live-", StringComparison.OrdinalIgnoreCase) Then Result = Result.Substring(5).Trim()
+        If Result.StartsWith("release-", StringComparison.OrdinalIgnoreCase) Then Result = Result.Substring(8).Trim()
+        Result = Result.TrimStart("v"c, "V"c)
+        Return Result.Split(New Char() {"-"c, "+"c, " "c})(0)
+    End Function
+
 #If DEBUG Then
     Public Const BuildTypeDisplay As String = "开发版"
     Public Const BuildType As BuildTypes = BuildTypes.Debug

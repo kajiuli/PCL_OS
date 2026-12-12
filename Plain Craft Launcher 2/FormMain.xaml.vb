@@ -1191,6 +1191,10 @@ Public Class FormMain
         SetupLink = 1
         SetupUI = 2
         SetupSystem = 3
+        IotaSource = 0
+        IotaOverview = 1
+        IotaPlan = 2
+        IotaOptional = 3
         LinkMain = 0
         OtherHelp = 0
         OtherAbout = 1
@@ -1254,6 +1258,9 @@ Public Class FormMain
                 Case PageType.Setup
                     If FrmSetupLeft Is Nothing Then FrmSetupLeft = New PageSetupLeft
                     Return FrmSetupLeft.PageID
+                Case PageType.Iota
+                    If FrmIotaLeft Is Nothing Then FrmIotaLeft = New PageIotaLeft
+                    Return FrmIotaLeft.PageID
                 Case PageType.Other
                     If FrmOtherLeft Is Nothing Then FrmOtherLeft = New PageOtherLeft
                     Return FrmOtherLeft.PageID
@@ -1328,6 +1335,9 @@ Public Class FormMain
                 Case PageType.Other
                     If FrmOtherLeft Is Nothing Then FrmOtherLeft = New PageOtherLeft
                     CType(FrmOtherLeft.PanItem.Children(SubType), MyListItem).SetChecked(True, True, Stack = PageCurrent)
+                Case PageType.Iota
+                    If FrmIotaLeft Is Nothing Then FrmIotaLeft = New PageIotaLeft
+                    CType(FrmIotaLeft.PanItem.Children(SubType), MyListItem).SetChecked(True, True, Stack = PageCurrent)
             End Select
             PageChangeActual(Stack, SubType)
         Else
@@ -1425,10 +1435,8 @@ Public Class FormMain
                     If FrmSetupLeft Is Nothing Then FrmSetupLeft = New PageSetupLeft
                     PageChangeAnim(FrmSetupLeft, FrmSetupLeft.PageGet(SubType))
                 Case PageType.Iota '同步
-                    If FrmIota Is Nothing Then FrmIota = New PageIota
                     If FrmIotaLeft Is Nothing Then FrmIotaLeft = New PageIotaLeft
-                    PageChangeAnim(FrmIotaLeft, FrmIota)
-                    FrmIota.RefreshSources()
+                    PageChangeAnim(FrmIotaLeft, FrmIotaLeft.PageGet(SubType))
                 Case PageType.Other '更多
                     If FrmOtherLeft Is Nothing Then FrmOtherLeft = New PageOtherLeft
                     PageChangeAnim(FrmOtherLeft, FrmOtherLeft.PageGet(SubType))

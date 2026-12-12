@@ -335,6 +335,7 @@
     <Compile Include="Modules\Minecraft\ModDownload.vb" />
     <Compile Include="Modules\Minecraft\ModLaunch.vb" />
     <Compile Include="Modules\Minecraft\ModIotaSync.vb" />
+    <Compile Include="Modules\Minecraft\ModIotaUI.vb" />
     <Compile Include="Modules\Minecraft\ModMinecraft.vb" />
     <Compile Include="Pages\PageOther\PageOtherTest.xaml.vb">
       <DependentUpon>PageOtherTest.xaml</DependentUpon>
@@ -378,6 +379,15 @@
     <Compile Include="Pages\PageSetup\PageIotaLeft.xaml.vb">
       <DependentUpon>PageIotaLeft.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Pages\PageSetup\PageIotaOverview.xaml.vb">
+      <DependentUpon>PageIotaOverview.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\PageSetup\PageIotaPlan.xaml.vb">
+      <DependentUpon>PageIotaPlan.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\PageSetup\PageIotaOptional.xaml.vb">
+      <DependentUpon>PageIotaOptional.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Pages\PageSetup\Settings.vb" />
     <Compile Include="Pages\PageSetup\PageSetupLaunch.xaml.vb">
       <DependentUpon>PageSetupLaunch.xaml</DependentUpon>
@@ -392,7 +402,7 @@
       <DependentUpon>PageSetupUI.xaml</DependentUpon>
     </Compile>
     <Compile Include="Pages\PageSetup\PageIota.xaml.vb">
-      <DependentUpon>PageSetupIota.xaml</DependentUpon>
+      <DependentUpon>PageIota.xaml</DependentUpon>
     </Compile>
     <Compile Include="Pages\PageSetup\SettingService.vb" />
     <Compile Include="Pages\PageSpeedLeft.xaml.vb">
@@ -636,6 +646,18 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Pages\PageSetup\PageIotaLeft.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Pages\PageSetup\PageIotaOverview.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Pages\PageSetup\PageIotaPlan.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Pages\PageSetup\PageIotaOptional.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>

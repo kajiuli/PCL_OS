@@ -269,9 +269,11 @@ Friend Module ModSecret
                 .Url = If(item("html_url")?.ToString(), ""),
                 .UpdatedAt = If(item("updated_at")?.ToString(), ""),
                 .IsPre = item("prerelease") IsNot Nothing AndAlso CBool(item("prerelease"))}
-            Dim pure As String = info.Tag.TrimStart("v"c).Split(New Char() {"-"c, "+"c})(0)
+            '只认新格式的 Live-x.y.z 标签，其它（旧标签、announcement 等）一律不参与版本比较
+            Dim isLive As Boolean = info.Tag.Trim().StartsWith("live-", StringComparison.OrdinalIgnoreCase)
+            Dim pure As String = CleanVersionTag(info.Tag)
             Dim parsed As Version = Nothing
-            If Version.TryParse(pure, parsed) Then
+            If isLive AndAlso Version.TryParse(pure, parsed) Then
                 info.HasVersion = True
                 info.Version = parsed
             End If

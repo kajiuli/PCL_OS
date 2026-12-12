@@ -358,17 +358,30 @@ Public Module ModIotaSync
 
     Public Sub CheckIotaLauncherUpdate()
         Try
-            Dim info As JObject
+            Dim list As JArray
             Using client As New HttpClient()
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("PCL-OS/" & IotaLauncherVersion)
-                info = JObject.Parse(client.GetStringAsync("https://api.github.com/repos/kajiuli/pcl_os/releases/latest").Result)
+                list = JArray.Parse(client.GetStringAsync("https://api.github.com/repos/kajiuli/pcl_os/releases?per_page=30").Result)
             End Using
-            Dim remoteVersion = info("tag_name")?.ToString().TrimStart("v"c, "V"c)
-            If String.IsNullOrWhiteSpace(remoteVersion) OrElse New Version(remoteVersion) <= New Version(IotaLauncherVersion) Then Return
-            Dim notes = info("body")?.ToString()
+            '只认 Live-x.y.z 这种新标签
+            Dim best As JObject = Nothing
+            Dim bestVersion As Version = Nothing
+            For Each item In list.OfType(Of JObject)()
+                If item("draft") IsNot Nothing AndAlso CBool(item("draft")) Then Continue For
+                Dim tag = If(item("tag_name")?.ToString(), "")
+                If Not tag.Trim().StartsWith("live-", StringComparison.OrdinalIgnoreCase) Then Continue For
+                Dim parsed As Version = Nothing
+                If Not Version.TryParse(CleanVersionTag(tag), parsed) Then Continue For
+                If bestVersion Is Nothing OrElse parsed > bestVersion Then
+                    bestVersion = parsed
+                    best = item
+                End If
+            Next
+            If best Is Nothing OrElse bestVersion <= New Version(IotaLauncherVersion) Then Return
+            Dim notes = best("body")?.ToString()
             If notes IsNot Nothing AndAlso notes.Length > 300 Then notes = notes.Substring(0, 300) & "…"
-            If MyMsgBox($"发现 PCL OS 正式版 {remoteVersion}。" & vbCrLf & notes, "启动器更新", "前往 GitHub 下载", "稍后") = 1 Then
-                OpenWebsite(If(info("html_url")?.ToString(), "https://github.com/kajiuli/pcl_os/releases/latest"))
+            If MyMsgBox($"发现 PCL OS 正式版 {bestVersion}。" & vbCrLf & notes, "启动器更新", "前往 GitHub 下载", "稍后") = 1 Then
+                OpenWebsite(If(best("html_url")?.ToString(), "https://github.com/kajiuli/pcl_os/releases"))
             End If
         Catch ex As Exception
             Logger.Warn(ex, "检查 GitHub 上的 PCL OS 更新失败")
