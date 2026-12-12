@@ -1,16 +1,136 @@
+﻿Imports System.Collections.Generic
+Imports System.Diagnostics
+Imports System.Linq
+Imports System.Net
 Imports System.Net.Http
 Imports System.Security.Cryptography
+Imports System.Text
+Imports System.Threading
 Imports Newtonsoft.Json.Linq
 
+''' <summary>
+''' MSLX Iota 客户端同步（PCL IO 1.3.2 行为）。
+''' 负责同步源管理、差异扫描、更新执行、恢复点、历史与诊断。
+''' </summary>
 Public Module ModIotaSync
-    Public Const IotaLauncherVersion As String = "1.2.2"
+
+    Public Const IotaLauncherVersion As String = "1.3.2"
     Private ReadOnly ConfigPath As String = Paths.Base & "PCL\IotaSync.json"
+    Private ReadOnly HistoryPath As String = Paths.Base & "PCL\IotaSyncHistory.json"
     Private ReadOnly ConfigLock As New Object
+    Private ReadOnly HistoryLock As New Object
+    Private ReadOnly ManifestLock As New Object
+
+    Private ManifestCache As New Dictionary(Of String, JObject)
+    Private Cancellation As CancellationTokenSource
+    Private LastFailed As String = ""
+
+#Region "同步计划模型"
+
+    Public Enum IotaPlanKind
+        Added = 0
+        Updated = 1
+        Deleted = 2
+        Conflict = 3
+        Extra = 4
+    End Enum
+
+    Public Class IotaPlanItem
+        ''' <summary>清单中的相对路径，始终使用 / 分隔。</summary>
+        Public Path As String
+        Public Kind As IotaPlanKind
+        Public Size As Long
+        Public Sha256 As String = ""
+        Public LocalSha256 As String = ""
+        Public Reason As String = ""
+        ''' <summary>冲突项是否使用服务端版本覆盖本地。</summary>
+        Public UseServer As Boolean = True
+    End Class
+
+    Public Class IotaSyncPlan
+        Public SourceIndex As Integer = -1
+        Public Source As JObject
+        Public Manifest As JObject
+        Public ReleaseId As String = ""
+        Public InstanceName As String = ""
+        Public InstancePath As String = ""
+        Public Items As New List(Of IotaPlanItem)
+        Public ExtraCount As Integer
+
+        Public ReadOnly Property Pending As List(Of IotaPlanItem)
+            Get
+                Return Items.Where(Function(x) x.UseServer AndAlso
+                                    (x.Kind = IotaPlanKind.Added OrElse x.Kind = IotaPlanKind.Updated OrElse
+                                     x.Kind = IotaPlanKind.Conflict)).ToList()
+            End Get
+        End Property
+
+        Public ReadOnly Property DeletedFiles As List(Of IotaPlanItem)
+            Get
+                Return Items.Where(Function(x) x.Kind = IotaPlanKind.Deleted).ToList()
+            End Get
+        End Property
+
+        Public ReadOnly Property Conflicts As List(Of IotaPlanItem)
+            Get
+                Return Items.Where(Function(x) x.Kind = IotaPlanKind.Conflict).ToList()
+            End Get
+        End Property
+
+        Public ReadOnly Property PendingBytes As Long
+            Get
+                Return Pending.Sum(Function(x) x.Size)
+            End Get
+        End Property
+
+        Public ReadOnly Property HasChange As Boolean
+            Get
+                Return Pending.Count > 0 OrElse DeletedFiles.Count > 0
+            End Get
+        End Property
+    End Class
+
+    Public Class IotaSyncProgressEventArgs
+        Inherits EventArgs
+        Public Property Current As Integer
+        Public Property Total As Integer
+        Public Property File As String = ""
+        Public Property BytesDone As Long
+        Public Property BytesTotal As Long
+        Public Property Speed As Double
+    End Class
+
+    Public Event IotaSyncProgressChanged(sender As Object, e As IotaSyncProgressEventArgs)
+
+    Public Class IotaStateEntry
+        Public Sha256 As String = ""
+        Public LocalSha256 As String = ""
+        Public KeepLocal As Boolean
+    End Class
+
+    Public Class IotaBackupPoint
+        Public Directory As String
+        Public CreatedAt As String = ""
+        Public FromRelease As String = ""
+        Public ToRelease As String = ""
+        Public EntryCount As Integer
+    End Class
+
+    Public Class IotaTestResult
+        Public Ok As Boolean
+        Public Latency As Integer
+        Public InstanceName As String = ""
+        Public Message As String = ""
+    End Class
+
+#End Region
+
+#Region "同步源配置"
 
     Public Function LoadSources() As JArray
         SyncLock ConfigLock
             Try
-                If File.Exists(ConfigPath) Then Return JArray.Parse(File.ReadAllText(ConfigPath))
+                If IO.File.Exists(ConfigPath) Then Return JArray.Parse(IO.File.ReadAllText(ConfigPath, Encoding.UTF8))
             Catch ex As Exception
                 Logger.Warn(ex, "读取 Iota 同步源失败")
             End Try
@@ -20,20 +140,42 @@ Public Module ModIotaSync
 
     Public Sub SaveSources(sources As JArray)
         SyncLock ConfigLock
-            Directory.CreateDirectory(IO.Path.GetDirectoryName(ConfigPath))
-            Dim temp = ConfigPath & ".new"
-            File.WriteAllText(temp, sources.ToString(Newtonsoft.Json.Formatting.Indented))
-            If File.Exists(ConfigPath) Then File.Replace(temp, ConfigPath, Nothing) Else File.Move(temp, ConfigPath)
+            Try
+                IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(ConfigPath))
+                Dim temp = ConfigPath & ".new"
+                IO.File.WriteAllText(temp, sources.ToString(Newtonsoft.Json.Formatting.Indented), Encoding.UTF8)
+                If IO.File.Exists(ConfigPath) Then IO.File.Replace(temp, ConfigPath, Nothing) Else IO.File.Move(temp, ConfigPath)
+            Catch ex As Exception
+                Logger.Error(ex, "保存 Iota 同步源失败")
+            End Try
         End SyncLock
     End Sub
 
     Public Function NormalizeSourceAddress(address As String) As String
-        address = address.Trim()
+        address = If(address, "").Trim()
         If Not address.Contains("://") Then address = "http://" & address
         Dim uri As Uri = Nothing
-        If Not Uri.TryCreate(address, UriKind.Absolute, uri) OrElse (uri.Scheme <> Uri.UriSchemeHttp AndAlso uri.Scheme <> Uri.UriSchemeHttps) Then Throw New Exception("同步地址必须是有效的 HTTP 或 HTTPS 绝对地址")
+        If Not Uri.TryCreate(address, UriKind.Absolute, uri) OrElse
+           (uri.Scheme <> Uri.UriSchemeHttp AndAlso uri.Scheme <> Uri.UriSchemeHttps) Then
+            Throw New Exception("同步地址必须是有效的 HTTP 或 HTTPS 绝对地址")
+        End If
         Return address.TrimEnd("/"c)
     End Function
+
+    Public Function SourceMatches(left As JObject, right As JObject) As Boolean
+        If left Is Nothing OrElse right Is Nothing Then Return False
+        Return String.Equals(If(left("address")?.ToString(), ""), If(right("address")?.ToString(), ""),
+                             StringComparison.OrdinalIgnoreCase) AndAlso
+               If(left("instanceId")?.ToString(), "") = If(right("instanceId")?.ToString(), "")
+    End Function
+
+    Public Sub RemoveSource(index As Integer)
+        Dim sources = LoadSources()
+        If index < 0 OrElse index >= sources.Count Then Return
+        sources.RemoveAt(index)
+        SaveSources(sources)
+        ClearManifestCache()
+    End Sub
 
     Public Sub RemoveSource(address As String, instanceId As String)
         Dim sources = LoadSources()
@@ -42,24 +184,116 @@ Public Module ModIotaSync
                sources(i)("instanceId")?.ToString() = instanceId Then sources.RemoveAt(i)
         Next
         SaveSources(sources)
+        ClearManifestCache()
     End Sub
 
-    Public Sub RemoveSource(instanceId As String)
+    ''' <summary>保存单个同步源上的某个属性（用于 instancePath、lastStatus 等）。</summary>
+    Public Sub SaveSourceProperty(source As JObject, name As String, value As JToken)
+        If source Is Nothing Then Return
+        source(name) = value
         Dim sources = LoadSources()
-        For i = sources.Count - 1 To 0 Step -1
-            If sources(i)("instanceId")?.ToString() = instanceId Then sources.RemoveAt(i)
+        Dim replaced As Boolean = False
+        For i = 0 To sources.Count - 1
+            If SourceMatches(DirectCast(sources(i), JObject), source) Then
+                sources(i) = source
+                replaced = True
+                Exit For
+            End If
         Next
+        If Not replaced Then sources.Add(source)
         SaveSources(sources)
     End Sub
 
+    Public Sub SaveOptionalSelections(source As JObject, selections As JObject)
+        SaveSourceProperty(source, "optional", If(selections, New JObject()))
+    End Sub
+
+    Public Function GetOptionalSelections(source As JObject) As JObject
+        Dim optional = TryCast(source("optional"), JObject)
+        If optional Is Nothing Then
+            optional = New JObject()
+            source("optional") = optional
+        End If
+        Return optional
+    End Function
+
+    Public Sub SaveIgnoredSelections(source As JObject, rules As IEnumerable(Of String))
+        Dim arr As New JArray()
+        For Each rule In rules
+            arr.Add(rule)
+        Next
+        SaveSourceProperty(source, "ignored", arr)
+    End Sub
+
+    Public Function GetIgnoredRules(source As JObject) As List(Of String)
+        Dim ignored = TryCast(source("ignored"), JArray)
+        If ignored Is Nothing Then Return New List(Of String)
+        Return ignored.Select(Function(x) x.ToString()).Where(Function(x) Not String.IsNullOrWhiteSpace(x)).ToList()
+    End Function
+
+    Public Function IsIgnored(relative As String, rules As List(Of String)) As Boolean
+        For Each rule In rules
+            If IotaMatchRule(relative, rule) Then Return True
+        Next
+        Return False
+    End Function
+
+    Private Function IotaMatchRule(relative As String, rule As String) As Boolean
+        If String.IsNullOrWhiteSpace(rule) Then Return False
+        rule = rule.Replace("\"c, "/"c).Trim()
+        If rule.EndsWith("/") Then Return relative.StartsWith(rule, StringComparison.OrdinalIgnoreCase)
+        If Not rule.Contains("*") AndAlso Not rule.Contains("?") Then
+            Return String.Equals(relative, rule, StringComparison.OrdinalIgnoreCase)
+        End If
+        Dim pattern = "^" & RegularExpressions.Regex.Escape(rule).Replace("\*", ".*").Replace("\?", ".") & "$"
+        Return RegularExpressions.Regex.IsMatch(relative, pattern, RegularExpressions.RegexOptions.IgnoreCase)
+    End Function
+
+    ''' <summary>解析同步源对应的实例目录，始终以 \ 结尾。未绑定时返回空字符串。</summary>
+    Public Function ResolveInstancePath(source As JObject) As String
+        If source Is Nothing Then Return ""
+        Dim bound = If(source("instancePath")?.ToString(), "")
+        If Not String.IsNullOrWhiteSpace(bound) Then Return bound.TrimEnd("\"c) & "\"
+        Dim name = If(source("instanceName")?.ToString(), "")
+        If String.IsNullOrWhiteSpace(name) OrElse String.IsNullOrWhiteSpace(McFolderSelected) Then Return ""
+        Dim path = McFolderSelected & "versions\" & name & "\"
+        Return If(IO.Directory.Exists(path), path, "")
+    End Function
+
+    Public Sub BindSourcePath(source As JObject)
+        If source Is Nothing Then Return
+        Dim current = ResolveInstancePath(source)
+        Dim input = MyMsgBoxInput("绑定实例目录",
+            "同步只会写入这个目录。留空则按服务器实例名自动匹配 versions 文件夹。" & vbCrLf &
+            "提示：可以填写任意由 PCL 管理的实例目录，例如 D:\MC\versions\服务器名\",
+            current.TrimEnd("\"c), Nothing, "D:\MC\versions\服务器名\")
+        If input Is Nothing Then Return
+        input = input.Trim()
+        If input = "" Then
+            SaveSourceProperty(source, "instancePath", JValue.CreateNull())
+            Hint("已改为按实例名自动匹配。", HintType.Green)
+            Return
+        End If
+        If Not IO.Directory.Exists(input) Then
+            MyMsgBox("目录不存在：" & input, "绑定失败", IsWarn:=True)
+            Return
+        End If
+        SaveSourceProperty(source, "instancePath", input.TrimEnd("\"c) & "\")
+        Hint("已绑定实例目录。", HintType.Green)
+    End Sub
+
     Public Sub AddSourceInteractive()
-        Dim address = MyMsgBoxInput("添加同步源", "请输入同步服务根地址。支持 PassNat、FRP、端口映射、反向代理、内网地址或公网域名。", "http://", New ObjectModel.Collection(Of Validate))
+        Dim address = MyMsgBoxInput("添加同步源",
+            "请输入同步服务根地址。支持 PassNat、FRP、端口映射、反向代理、内网地址或公网域名。",
+            "http://", Nothing, "http://")
         If String.IsNullOrWhiteSpace(address) Then Return
-        Dim code = MyMsgBoxInput("添加同步源", "请输入长期同步码。同步码只保存在本机。", "", New ObjectModel.Collection(Of Validate))
+        Dim code = MyMsgBoxInput("添加同步源", "请输入长期同步码。同步码只保存在本机。", "", Nothing, "同步码")
         If String.IsNullOrWhiteSpace(code) Then Return
         Try
             address = NormalizeSourceAddress(address)
             Dim info = RequestJson(address, code, "source")
+            Dim instanceId As Integer
+            Dim instanceName As String
             If info("global") IsNot Nothing AndAlso CBool(info("global")) AndAlso TypeOf info("instances") Is JArray Then
                 Dim available = DirectCast(info("instances"), JArray).OfType(Of JObject)().ToList()
                 If available.Count = 0 Then Throw New Exception("统一同步码当前没有可用的已发布实例。")
@@ -69,44 +303,67 @@ Public Module ModIotaSync
                 Next
                 Dim selected = MyMsgBoxSelect(choices, "选择同步服务器", "添加", "取消")
                 If selected Is Nothing Then Return
-                info = RequestJson(address, code, "source", CInt(available(selected.Value)("instanceId")))
+                Dim picked = available(selected.Value)
+                instanceId = CInt(picked("instanceId"))
+                instanceName = picked("instanceName").ToString()
+                info = RequestJson(address, code, "source", instanceId)
+            Else
+                If info("instanceId") Is Nothing Then Throw New Exception("同步服务没有返回有效的服务器实例。")
+                instanceId = CInt(info("instanceId"))
+                instanceName = If(info("instanceName")?.ToString(), "服务器 " & instanceId)
             End If
-            If info("instanceId") Is Nothing Then Throw New Exception("同步服务没有返回有效的服务器实例。")
-            Dim instanceId = CInt(info("instanceId"))
             Dim manifest = RequestJson(address, code, "manifest", instanceId)
             Dim sources = LoadSources()
+            Dim source As New JObject From {
+                {"address", address}, {"code", code}, {"instanceId", instanceId},
+                {"instanceName", instanceName}, {"optional", New JObject()}, {"ignored", New JArray()},
+                {"instancePath", JValue.CreateNull()}, {"lastReleaseId", ""}, {"lastStatus", ""},
+                {"lastCheckedAt", ""}, {"lastSyncedAt", ""}}
             For i = sources.Count - 1 To 0 Step -1
-                If String.Equals(sources(i)("address")?.ToString(), address, StringComparison.OrdinalIgnoreCase) AndAlso
-                   sources(i)("instanceId")?.ToString() = instanceId.ToString(Globalization.CultureInfo.InvariantCulture) Then sources.RemoveAt(i)
+                If SourceMatches(DirectCast(sources(i), JObject), source) Then sources.RemoveAt(i)
             Next
-            sources.Add(New JObject From {{"address", address}, {"code", code}, {"instanceId", instanceId}, {"instanceName", info("instanceName")}})
+            sources.Add(source)
             SaveSources(sources)
-            Dim instanceName = info("instanceName").ToString(), versionFolder = McFolderSelected & "versions\" & instanceName & "\"
-            If Not Directory.Exists(versionFolder) AndAlso MyMsgBox("已添加服务器：" & instanceName & vbCrLf & $"是否立即安装 Minecraft {manifest("minecraftVersion")} 与 {manifest("loader")}？", "首次安装", "立即安装", "稍后") = 1 Then
-                Dim request As New McInstallRequest With {.NewInstanceName = instanceName, .VersionFolder = versionFolder, .MinecraftName = manifest("minecraftVersion").ToString()}
+            ClearManifestCache()
+            Dim versionFolder = McFolderSelected & "versions\" & instanceName & "\"
+            If Not IO.Directory.Exists(versionFolder) AndAlso MyMsgBox(
+                "已添加服务器：" & instanceName & vbCrLf &
+                $"是否立即安装 Minecraft {manifest("minecraftVersion")} 与 {manifest("loader")}？",
+                "首次安装", "立即安装", "稍后") = 1 Then
+                Dim request As New McInstallRequest With {
+                    .NewInstanceName = instanceName, .VersionFolder = versionFolder,
+                    .MinecraftName = manifest("minecraftVersion").ToString()}
                 Select Case manifest("loader")?.ToString().ToLowerInvariant()
                     Case "forge" : request.ForgeVersion = manifest("loaderVersion").ToString()
                     Case "neoforge" : request.NeoForgeVersion = manifest("loaderVersion").ToString()
                     Case "fabric" : request.FabricVersion = manifest("loaderVersion").ToString()
                     Case "quilt" : request.QuiltVersion = manifest("loaderVersion").ToString()
                 End Select
-                Directory.CreateDirectory(versionFolder & "PCL\")
+                IO.Directory.CreateDirectory(versionFolder & "PCL\")
                 WriteIni(versionFolder & "PCL\Setup.ini", "VersionArgumentIndie", "1")
-                If Not String.IsNullOrWhiteSpace(manifest("serverAddress")?.ToString()) Then WriteIni(versionFolder & "PCL\Setup.ini", "VersionServerEnter", manifest("serverAddress").ToString())
+                If Not String.IsNullOrWhiteSpace(manifest("serverAddress")?.ToString()) Then
+                    WriteIni(versionFolder & "PCL\Setup.ini", "VersionServerEnter", manifest("serverAddress").ToString())
+                End If
                 McInstall(request)
             Else
-                MyMsgBox("同步源添加成功。", "PCL OS")
+                MyMsgBox("同步源添加成功，可以前往 设置 → 同步 查看详情。", "PCL IO")
             End If
         Catch ex As Exception
-            MyMsgBox("无法连接同步源：" & ex.Message, "添加失败")
+            MyMsgBox("无法连接同步源：" & ex.Message, "添加失败", IsWarn:=True)
         End Try
     End Sub
 
     Public Sub ManageSourcesInteractive()
         Dim sources = LoadSources()
-        If sources.Count = 0 Then MyMsgBox("尚未添加同步源。", "PCL OS") : Return
+        If sources.Count = 0 Then
+            MyMsgBox("尚未添加同步源。", "PCL IO")
+            Return
+        End If
         Dim text = String.Join(vbCrLf, sources.Select(Function(x, i) $"{i + 1}. {x("instanceName")}  {x("address")}"))
-        If MyMsgBox(text & vbCrLf & vbCrLf & "是否清空全部同步源？", "同步源管理", "保留", "全部清空") = 2 Then SaveSources(New JArray())
+        If MyMsgBox(text & vbCrLf & vbCrLf & "是否清空全部同步源？", "同步源管理", "保留", "全部清空") = 2 Then
+            SaveSources(New JArray())
+            ClearManifestCache()
+        End If
     End Sub
 
     Public Sub CheckIotaLauncherUpdate()
@@ -128,93 +385,755 @@ Public Module ModIotaSync
         End Try
     End Sub
 
-    Public Sub SyncBeforeLaunch()
-        Dim source = LoadSources().OfType(Of JObject)().FirstOrDefault(Function(x) String.Equals(x("instanceName")?.ToString(), McInstanceSelected.Name, StringComparison.OrdinalIgnoreCase))
-        If source Is Nothing Then Return
-        Dim manifest = RequestJson(source("address").ToString(), source("code").ToString(), "manifest", CInt(source("instanceId")))
-        Dim releaseId = manifest("releaseId")?.ToString()
-        Dim statePath = McInstanceSelected.PathIndie & ".iota-sync-state.json"
-        Dim oldState As JObject = If(File.Exists(statePath), JObject.Parse(File.ReadAllText(statePath)), New JObject From {{"files", New JObject()}})
-        If oldState("releaseId")?.ToString() = releaseId Then Return
-        Dim optionalState = TryCast(source("optional"), JObject)
-        If optionalState Is Nothing Then optionalState = New JObject() : source("optional") = optionalState
-        Dim optionChanged As Boolean = False
-        For Each optionalFile In DirectCast(manifest("files"), JArray).OfType(Of JObject)().Where(Function(x) CInt(x("side")) = 1)
-            Dim relative = optionalFile("path").ToString()
-            If optionalState(relative) Is Nothing Then
-                optionalState(relative) = (MyMsgBox("可选内容：" & relative & vbCrLf & "是否安装？默认建议安装。", "PCL OS 可选内容", "安装", "不安装") = 1)
-                optionChanged = True
-            End If
-        Next
-        If optionChanged Then SaveSources(LoadSourcesWithReplacement(source))
-        Dim remote = DirectCast(manifest("files"), JArray).OfType(Of JObject)().Where(Function(x) CInt(x("side")) = 0 OrElse (CInt(x("side")) = 1 AndAlso CBool(optionalState(x("path").ToString())))).ToList()
-        Dim changes = remote.Where(Function(x) Not FileMatches(McInstanceSelected.PathIndie & x("path").ToString().Replace("/", "\"), x("sha256").ToString())).Count()
-        If changes = 0 Then Return
-        If MyMsgBox($"服务器 {manifest("instanceName")} 有新版本 {releaseId}，需要更新 {changes} 个文件。" & vbCrLf & "玩家自行添加的 Mod 会保留并仅在日志中提示。", "PCL OS 同步", "立即更新", "取消启动") <> 1 Then Throw New OperationCanceledException()
-        Dim backupRoot = McInstanceSelected.PathIndie & ".iota-backup\" & Date.Now.ToString("yyyyMMdd-HHmmss") & "\"
-        Dim newFiles As New JObject()
-        For Each item In remote
-            Dim relative = item("path").ToString(), target = McInstanceSelected.PathIndie & relative.Replace("/", "\")
-            Dim expected = item("sha256").ToString(), oldHash = oldState("files")?(relative)?.ToString()
-            If File.Exists(target) AndAlso oldHash IsNot Nothing AndAlso Sha256(target) <> oldHash AndAlso Sha256(target) <> expected Then
-                If MyMsgBox("本地配置已修改：" & relative & vbCrLf & "是否使用服务器版本覆盖？本地文件会先备份。", "配置冲突", "覆盖", "保留本地") = 2 Then newFiles(relative) = Sha256(target) : Continue For
-            End If
-            If File.Exists(target) Then BackupFile(target, McInstanceSelected.PathIndie, backupRoot)
-            If Not FileMatches(target, expected) Then DownloadFile(source, relative, target, expected)
-            newFiles(relative) = expected
-        Next
-        For Each propertyItem In DirectCast(oldState("files"), JObject).Properties()
-            If newFiles(propertyItem.Name) Is Nothing Then
-                Dim target = McInstanceSelected.PathIndie & propertyItem.Name.Replace("/", "\")
-                If File.Exists(target) AndAlso Sha256(target) = propertyItem.Value.ToString() Then BackupFile(target, McInstanceSelected.PathIndie, backupRoot) : File.Delete(target)
-            End If
-        Next
-        File.WriteAllText(statePath, (New JObject From {{"releaseId", releaseId}, {"files", newFiles}}).ToString(Newtonsoft.Json.Formatting.Indented))
+#End Region
+
+#Region "清单与计划"
+
+    Public Sub ClearManifestCache()
+        SyncLock ManifestLock
+            ManifestCache.Clear()
+        End SyncLock
     End Sub
 
-    Private Function RequestJson(address As String, code As String, endpoint As String, Optional instanceId As Integer? = Nothing) As JObject
+    Public Function GetSourceManifest(source As JObject) As JObject
+        Dim key = If(source("address")?.ToString(), "") & "|" & If(source("instanceId")?.ToString(), "")
+        SyncLock ManifestLock
+            If ManifestCache.ContainsKey(key) Then Return ManifestCache(key)
+        End SyncLock
+        Dim manifest = RequestJson(source("address").ToString(), source("code").ToString(), "manifest", CInt(source("instanceId")))
+        SyncLock ManifestLock
+            ManifestCache(key) = manifest
+        End SyncLock
+        Return manifest
+    End Function
+
+    ''' <summary>按可选内容与忽略规则筛选出本次需要参与同步的远端文件。</summary>
+    Public Function SelectRemoteFiles(manifest As JObject, source As JObject) As List(Of JObject)
+        Dim result As New List(Of JObject)
+        Dim files = TryCast(manifest("files"), JArray)
+        If files Is Nothing Then Return result
+        Dim optional = GetOptionalSelections(source)
+        Dim rules = GetIgnoredRules(source)
+        For Each item In files.OfType(Of JObject)()
+            Dim relative = item("path").ToString().Replace("\"c, "/"c)
+            If IsIgnored(relative, rules) Then Continue For
+            Dim side = If(item("side") Is Nothing, 0, CInt(item("side")))
+            If side = 1 Then
+                If optional(relative) IsNot Nothing AndAlso Not CBool(optional(relative)) Then Continue For
+            ElseIf side <> 0 Then
+                Continue For
+            End If
+            result.Add(item)
+        Next
+        Return result
+    End Function
+
+    ''' <summary>返回当前实例的可选内容列表（用于同步页勾选）。</summary>
+    Public Function GetOptionalFiles(manifest As JObject, source As JObject) As List(Of JObject)
+        Dim result As New List(Of JObject)
+        Dim files = TryCast(manifest("files"), JArray)
+        If files Is Nothing Then Return result
+        For Each item In files.OfType(Of JObject)()
+            If If(item("side") Is Nothing, 0, CInt(item("side"))) = 1 Then result.Add(item)
+        Next
+        Return result
+    End Function
+
+    Public Function BuildSyncPlan(sourceIndex As Integer) As IotaSyncPlan
+        Dim sources = LoadSources()
+        If sourceIndex < 0 OrElse sourceIndex >= sources.Count Then Throw New Exception("同步源已不存在，请刷新列表")
+        Return BuildSyncPlan(DirectCast(sources(sourceIndex), JObject), sourceIndex)
+    End Function
+
+    Public Function BuildSyncPlan(source As JObject, Optional sourceIndex As Integer = -1) As IotaSyncPlan
+        Dim plan As New IotaSyncPlan With {.SourceIndex = sourceIndex, .Source = source}
+        plan.InstanceName = If(source("instanceName")?.ToString(), "未命名实例")
+        plan.InstancePath = ResolveInstancePath(source)
+        If plan.InstancePath = "" Then Throw New Exception("还没有绑定 Minecraft 实例目录，请先在同步页绑定。")
+        If Not IO.Directory.Exists(plan.InstancePath) Then Throw New Exception("绑定的 Minecraft 实例目录不存在：" & plan.InstancePath)
+        Dim manifest = GetSourceManifest(source)
+        plan.Manifest = manifest
+        plan.ReleaseId = If(manifest("releaseId")?.ToString(), "")
+        Dim remote = SelectRemoteFiles(manifest, source)
+        Dim state = LoadSyncState(plan.InstancePath)
+        Dim stateFiles = TryCast(state("files"), JObject)
+        If stateFiles Is Nothing Then stateFiles = New JObject()
+
+        For Each item In remote
+            Dim relative = item("path").ToString().Replace("\"c, "/"c)
+            Dim expected = item("sha256").ToString().ToLowerInvariant()
+            Dim size As Long = If(item("size") Is Nothing, 0L, CLng(item("size")))
+            Dim target = SafeTargetPath(plan.InstancePath, relative)
+            If Not IO.File.Exists(target) Then
+                plan.Items.Add(New IotaPlanItem With {.Path = relative, .Kind = IotaPlanKind.Added, .Size = size,
+                                                      .Sha256 = expected, .Reason = "本地缺失"})
+                Continue For
+            End If
+            Dim localSha = Sha256(target)
+            If localSha = expected Then Continue For
+            Dim entry = ReadStateEntry(stateFiles, relative)
+            If entry.Sha256 <> "" Then
+                If localSha = entry.Sha256 Then
+                    plan.Items.Add(New IotaPlanItem With {.Path = relative, .Kind = IotaPlanKind.Updated, .Size = size,
+                                                          .Sha256 = expected, .LocalSha256 = localSha,
+                                                          .Reason = "服务端已更新"})
+                Else
+                    plan.Items.Add(New IotaPlanItem With {.Path = relative, .Kind = IotaPlanKind.Conflict, .Size = size,
+                                                          .Sha256 = expected, .LocalSha256 = localSha,
+                                                          .Reason = "本地文件在上次同步后被修改"})
+                End If
+            ElseIf entry.KeepLocal AndAlso localSha = entry.LocalSha256 Then
+                plan.Items.Add(New IotaPlanItem With {.Path = relative, .Kind = IotaPlanKind.Conflict, .Size = size,
+                                                      .Sha256 = expected, .LocalSha256 = localSha, .UseServer = False,
+                                                      .Reason = "此前选择保留本地版本"})
+            Else
+                plan.Items.Add(New IotaPlanItem With {.Path = relative, .Kind = IotaPlanKind.Conflict, .Size = size,
+                                                      .Sha256 = expected, .LocalSha256 = localSha,
+                                                      .Reason = "本地已有同名未托管文件"})
+            End If
+        Next
+
+        '服务端已删除的托管文件
+        Dim remotePaths As New HashSet(Of String)(remote.Select(Function(x) x("path").ToString().Replace("\"c, "/"c)))
+        Dim manifestPaths As New HashSet(Of String)
+        Dim manifestFiles = TryCast(manifest("files"), JArray)
+        If manifestFiles IsNot Nothing Then
+            For Each item In manifestFiles.OfType(Of JObject)()
+                manifestPaths.Add(item("path").ToString().Replace("\"c, "/"c))
+            Next
+        End If
+        For Each propertyItem In stateFiles.Properties()
+            Dim relative = propertyItem.Name
+            If remotePaths.Contains(relative) OrElse manifestPaths.Contains(relative) Then Continue For
+            Dim target = SafeTargetPath(plan.InstancePath, relative)
+            If Not IO.File.Exists(target) Then Continue For
+            Dim entry = ReadStateEntry(stateFiles, relative)
+            If entry.Sha256 = "" Then Continue For
+            Dim localSha = Sha256(target)
+            If localSha = entry.Sha256 Then
+                plan.Items.Add(New IotaPlanItem With {.Path = relative, .Kind = IotaPlanKind.Deleted,
+                                                      .LocalSha256 = localSha, .Reason = "服务端已删除"})
+            Else
+                plan.Items.Add(New IotaPlanItem With {.Path = relative, .Kind = IotaPlanKind.Extra,
+                                                      .LocalSha256 = localSha,
+                                                      .Reason = "服务端已删除，但本地文件后来被修改"})
+            End If
+        Next
+
+        '玩家自行添加的文件
+        Dim known As New HashSet(Of String)(remotePaths)
+        For Each propertyItem In stateFiles.Properties()
+            known.Add(propertyItem.Name)
+        Next
+        plan.ExtraCount = CountLocalExtras(plan.InstancePath, known)
+        Return plan
+    End Function
+
+    Private Function CountLocalExtras(root As String, known As ICollection(Of String)) As Integer
+        Dim count As Integer = 0
+        Try
+            For Each file In IO.Directory.EnumerateFiles(root, "*", IO.SearchOption.AllDirectories)
+                If count > 20000 Then Exit For
+                Dim relative = file.Substring(root.Length).Replace("\"c, "/"c)
+                If relative.EndsWith(".iota-downloading") OrElse relative = ".iota-sync-state.json" Then Continue For
+                '只统计玩家自行放入的 Mod，避免把日志、存档等算进来
+                If Not relative.StartsWith("mods/") Then Continue For
+                If Not known.Contains(relative) Then count += 1
+            Next
+        Catch ex As Exception
+            Logger.Warn(ex, "统计玩家自行添加的文件失败")
+        End Try
+        Return count
+    End Function
+
+    Public Function SyncPlanSummary(plan As IotaSyncPlan) As String
+        If plan Is Nothing Then Return "尚未扫描"
+        Dim added = plan.Pending.Count(Function(x) x.Kind = IotaPlanKind.Added)
+        Dim updated = plan.Pending.Count(Function(x) x.Kind = IotaPlanKind.Updated)
+        Dim conflicts = plan.Conflicts.Count(Function(x) x.UseServer)
+        Dim keptConflicts = plan.Conflicts.Count(Function(x) Not x.UseServer)
+        Dim deleted = plan.DeletedFiles.Count
+        Return $"新增 {added} · 更新 {updated} · 服务端删除 {deleted} · 冲突待覆盖 {conflicts} · 冲突保留本地 {keptConflicts} · 玩家新增 {plan.ExtraCount}"
+    End Function
+
+#End Region
+
+#Region "状态与历史"
+
+    Public Function LoadSyncState(instancePath As String) As JObject
+        Dim path = IO.Path.Combine(instancePath, ".iota-sync-state.json")
+        Try
+            If IO.File.Exists(path) Then
+                Dim parsed = JObject.Parse(IO.File.ReadAllText(path, Encoding.UTF8))
+                If parsed("files") IsNot Nothing Then Return parsed
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "读取 Iota 同步状态失败，将重新建立状态")
+        End Try
+        Return New JObject From {{"releaseId", ""}, {"files", New JObject()}}
+    End Function
+
+    Private Function ReadStateEntry(stateFiles As JObject, relative As String) As IotaStateEntry
+        Dim entry As New IotaStateEntry
+        Dim token = stateFiles(relative)
+        If token Is Nothing Then Return entry
+        If token.Type = JTokenType.String Then
+            entry.Sha256 = token.ToString().ToLowerInvariant()
+            Return entry
+        End If
+        If token.Type = JTokenType.Object Then
+            Dim obj = DirectCast(token, JObject)
+            entry.Sha256 = If(obj("sha256")?.ToString(), "").ToLowerInvariant()
+            entry.LocalSha256 = If(obj("localSha256")?.ToString(), "").ToLowerInvariant()
+            entry.KeepLocal = obj("keepLocal") IsNot Nothing AndAlso CBool(obj("keepLocal"))
+        End If
+        Return entry
+    End Function
+
+    Private Sub SavePlanState(plan As IotaSyncPlan, synced As Dictionary(Of String, String), deleted As List(Of String))
+        Try
+            Dim statePath = IO.Path.Combine(plan.InstancePath, ".iota-sync-state.json")
+            Dim state = LoadSyncState(plan.InstancePath)
+            Dim files = TryCast(state("files"), JObject)
+            If files Is Nothing Then
+                files = New JObject()
+                state("files") = files
+            End If
+            For Each pair In synced
+                files(pair.Key) = New JObject From {{"sha256", pair.Value}, {"localSha256", pair.Value}}
+            Next
+            For Each relative In deleted
+                files.Remove(relative)
+            Next
+            For Each item In plan.Items.Where(Function(x) x.Kind = IotaPlanKind.Conflict AndAlso Not x.UseServer)
+                files(item.Path) = New JObject From {
+                    {"sha256", ""}, {"localSha256", item.LocalSha256}, {"keepLocal", True}}
+            Next
+            Dim result As New JObject From {
+                {"releaseId", plan.ReleaseId},
+                {"syncedAt", Date.Now.ToString("yyyy-MM-dd HH:mm:ss")},
+                {"files", files}}
+            IO.File.WriteAllText(statePath, result.ToString(Newtonsoft.Json.Formatting.Indented), Encoding.UTF8)
+        Catch ex As Exception
+            Logger.Error(ex, "保存 Iota 同步状态失败")
+        End Try
+    End Sub
+
+    Public Function LoadIotaHistory() As JArray
+        SyncLock HistoryLock
+            Try
+                If IO.File.Exists(HistoryPath) Then Return JArray.Parse(IO.File.ReadAllText(HistoryPath, Encoding.UTF8))
+            Catch ex As Exception
+                Logger.Warn(ex, "读取 Iota 同步历史失败")
+            End Try
+            Return New JArray()
+        End SyncLock
+    End Function
+
+    Public Sub AppendHistory(plan As IotaSyncPlan, result As String, fileCount As Integer, bytes As Long, message As String)
+        SyncLock HistoryLock
+            Try
+                Dim history = LoadIotaHistory()
+                Dim sourceName As String = ""
+                Dim address As String = ""
+                Dim releaseId As String = ""
+                If plan IsNot Nothing Then
+                    releaseId = If(plan.ReleaseId, "")
+                    If plan.Source IsNot Nothing Then
+                        sourceName = If(plan.Source("instanceName")?.ToString(), "")
+                        address = If(plan.Source("address")?.ToString(), "")
+                    End If
+                End If
+                history.Add(New JObject From {
+                    {"time", Date.Now.ToString("yyyy-MM-dd HH:mm:ss")},
+                    {"source", sourceName},
+                    {"address", address},
+                    {"releaseId", releaseId},
+                    {"result", result},
+                    {"fileCount", fileCount},
+                    {"bytes", bytes},
+                    {"message", message}})
+                While history.Count > 50
+                    history.RemoveAt(0)
+                End While
+                IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(HistoryPath))
+                IO.File.WriteAllText(HistoryPath, history.ToString(Newtonsoft.Json.Formatting.Indented), Encoding.UTF8)
+            Catch ex As Exception
+                Logger.Warn(ex, "写入 Iota 同步历史失败")
+            End Try
+        End SyncLock
+    End Sub
+
+    Private Sub UpdateSourceRuntime(source As JObject, status As String, releaseId As String, synced As Boolean)
+        If source Is Nothing Then Return
+        source("lastStatus") = status
+        source("lastCheckedAt") = Date.Now.ToString("yyyy-MM-dd HH:mm:ss")
+        If releaseId <> "" Then source("lastReleaseId") = releaseId
+        If synced Then source("lastSyncedAt") = Date.Now.ToString("yyyy-MM-dd HH:mm:ss")
+        SaveSourceProperty(source, "lastStatus", status)
+    End Sub
+
+#End Region
+
+#Region "同步执行"
+
+    Public Sub CancelIotaSync()
+        Try
+            If Cancellation IsNot Nothing Then Cancellation.Cancel()
+        Catch ex As Exception
+            Logger.Warn(ex, "取消 Iota 同步失败")
+        End Try
+    End Sub
+
+    Public Function GetLastFailedSource() As String
+        Return LastFailed
+    End Function
+
+    Private Sub ReportSyncProgress(current As Integer, total As Integer, file As String,
+                                   bytesDone As Long, bytesTotal As Long, speed As Double)
+        Try
+            RaiseEvent IotaSyncProgressChanged(Nothing, New IotaSyncProgressEventArgs With {
+                .Current = current, .Total = total, .File = If(file, ""),
+                .BytesDone = bytesDone, .BytesTotal = bytesTotal, .Speed = speed})
+        Catch ex As Exception
+            Logger.Warn(ex, "汇报 Iota 同步进度失败")
+        End Try
+    End Sub
+
+    ''' <summary>执行同步计划，返回处理的文件数。</summary>
+    Public Function ExecuteSync(plan As IotaSyncPlan, Optional isManual As Boolean = True) As Integer
+        If plan Is Nothing Then Return 0
+        Dim pending = plan.Pending
+        Dim deletes = plan.DeletedFiles
+        If pending.Count = 0 AndAlso deletes.Count = 0 Then Return 0
+        Cancellation = New CancellationTokenSource()
+        Dim token = Cancellation.Token
+        LastFailed = ""
+        Dim backupRoot = PrepareRestoreEntry(plan)
+        Dim bytesTotal = plan.PendingBytes
+        Dim bytesDone As Long = 0
+        Dim watch = Stopwatch.StartNew()
+        Dim current As Integer = 0
+        Dim total = pending.Count + deletes.Count
+        Dim synced As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+        Dim deletedPaths As New List(Of String)
+        Try
+            For Each item In pending
+                token.ThrowIfCancellationRequested()
+                LastFailed = item.Path
+                current += 1
+                ReportSyncProgress(current, total, item.Path, bytesDone, bytesTotal,
+                                   If(watch.ElapsedMilliseconds > 0, bytesDone / watch.Elapsed.TotalSeconds, 0))
+                Dim target = SafeTargetPath(plan.InstancePath, item.Path)
+                If IO.File.Exists(target) Then
+                    BackupFile(target, plan.InstancePath, backupRoot, "restore")
+                Else
+                    AddRestoreEntry(backupRoot, item.Path, "delete")
+                End If
+                Dim before = bytesDone
+                DownloadFile(plan.Source, item.Path, target, item.Sha256, item.Size, token,
+                             Sub(delta)
+                                 bytesDone = before + delta
+                                 ReportSyncProgress(current, total, item.Path, bytesDone, bytesTotal,
+                                                    If(watch.ElapsedMilliseconds > 0, bytesDone / watch.Elapsed.TotalSeconds, 0))
+                             End Sub)
+                If bytesDone < before + item.Size Then bytesDone = before + item.Size
+                synced(item.Path) = item.Sha256
+            Next
+            For Each item In deletes
+                token.ThrowIfCancellationRequested()
+                current += 1
+                Dim target = SafeTargetPath(plan.InstancePath, item.Path)
+                If IO.File.Exists(target) Then
+                    BackupFile(target, plan.InstancePath, backupRoot, "restore")
+                    IO.File.Delete(target)
+                End If
+                deletedPaths.Add(item.Path)
+                ReportSyncProgress(current, total, item.Path, bytesDone, bytesTotal,
+                                   If(watch.ElapsedMilliseconds > 0, bytesDone / watch.Elapsed.TotalSeconds, 0))
+            Next
+            SavePlanState(plan, synced, deletedPaths)
+            Dim message = $"共处理 {synced.Count + deletedPaths.Count} 个文件，耗时 {Math.Round(watch.Elapsed.TotalSeconds, 1)} 秒"
+            AppendHistory(plan, "成功", synced.Count + deletedPaths.Count, bytesDone, message)
+            UpdateSourceRuntime(plan.Source, "成功", plan.ReleaseId, True)
+            ClearManifestCache()
+            ReportSyncProgress(total, total, "", bytesDone, bytesTotal, 0)
+            Return synced.Count + deletedPaths.Count
+        Catch ex As OperationCanceledException
+            AppendHistory(plan, "已取消", synced.Count, bytesDone, "同步任务已取消，可稍后重试并续传")
+            UpdateSourceRuntime(plan.Source, "已取消", plan.ReleaseId, False)
+            Throw
+        Catch ex As Exception
+            AppendHistory(plan, "失败", synced.Count, bytesDone, ex.Message)
+            UpdateSourceRuntime(plan.Source, "失败", plan.ReleaseId, False)
+            Throw
+        Finally
+            Cancellation = Nothing
+        End Try
+    End Function
+
+    ''' <summary>启动时自动同步，由 ModLaunch 的加载任务调用。</summary>
+    Public Sub SyncBeforeLaunch()
+        Try
+            Dim sources = LoadSources()
+            If sources.Count = 0 Then Return
+            Dim selectedPath = If(McInstanceSelected Is Nothing, "", If(McInstanceSelected.PathVersion, ""))
+            Dim target As JObject = Nothing
+            Dim targetIndex As Integer = -1
+            For i = 0 To sources.Count - 1
+                Dim source = DirectCast(sources(i), JObject)
+                Dim path = ""
+                Try
+                    path = ResolveInstancePath(source)
+                Catch ex As Exception
+                    Logger.Warn(ex, "解析同步源的实例目录失败")
+                End Try
+                If path <> "" AndAlso selectedPath <> "" AndAlso
+                   String.Equals(path.TrimEnd("\"c), selectedPath.TrimEnd("\"c), StringComparison.OrdinalIgnoreCase) Then
+                    target = source
+                    targetIndex = i
+                    Exit For
+                End If
+                If target Is Nothing AndAlso McInstanceSelected IsNot Nothing AndAlso
+                   String.Equals(If(source("instanceName")?.ToString(), ""), McInstanceSelected.Name,
+                                 StringComparison.OrdinalIgnoreCase) Then
+                    target = source
+                    targetIndex = i
+                End If
+            Next
+            If target Is Nothing Then Return
+            Dim plan = BuildSyncPlan(target, targetIndex)
+            For Each item In plan.Conflicts
+                item.UseServer = False '启动流程不覆盖玩家改动，留给同步页处理
+            Next
+            If Not plan.HasChange Then
+                UpdateSourceRuntime(target, "已是最新", plan.ReleaseId, False)
+                Return
+            End If
+            Dim summary = SyncPlanSummary(plan)
+            Dim message = $"服务器 {plan.InstanceName} 有新版本 {plan.ReleaseId}。" & vbCrLf &
+                          summary & vbCrLf &
+                          $"需要下载 {FormatIotaSize(plan.PendingBytes)}。" & vbCrLf &
+                          "同步前会自动创建恢复点，玩家自行添加的文件不会被删除。"
+            If plan.Conflicts.Count > 0 Then
+                message &= vbCrLf & vbCrLf & "检测到本地冲突，本次会保留本地版本，可稍后前往 设置 → 同步 处理。"
+            End If
+            If MyMsgBox(message, "PCL IO 同步", "立即更新", "取消启动") <> 1 Then Throw New OperationCanceledException()
+            ExecuteSync(plan, False)
+        Catch ex As OperationCanceledException
+            Throw
+        Catch ex As Exception
+            Logger.Error(ex, "启动前同步失败")
+            If MyMsgBox("启动前同步失败：" & ex.Message & vbCrLf & "是否仍要继续启动？", "同步失败",
+                        "继续启动", "取消启动", IsWarn:=True) <> 1 Then
+                Throw New OperationCanceledException()
+            End If
+        End Try
+    End Sub
+
+    Private Function PrepareRestoreEntry(plan As IotaSyncPlan) As String
+        Dim backupRoot = IO.Path.Combine(plan.InstancePath, ".iota-backup", Date.Now.ToString("yyyyMMdd-HHmmss-fff")) & "\"
+        IO.Directory.CreateDirectory(backupRoot)
+        Dim info As New JObject From {
+            {"createdAt", Date.Now.ToString("yyyy-MM-dd HH:mm:ss")},
+            {"instance", plan.InstanceName},
+            {"fromRelease", ""},
+            {"toRelease", plan.ReleaseId},
+            {"entries", New JArray()}}
+        IO.File.WriteAllText(backupRoot & "restore.json", info.ToString(Newtonsoft.Json.Formatting.Indented), Encoding.UTF8)
+        Return backupRoot
+    End Function
+
+    Private Sub AddRestoreEntry(backupRoot As String, relative As String, action As String)
+        Try
+            Dim path = backupRoot & "restore.json"
+            If Not IO.File.Exists(path) Then Return
+            Dim info = JObject.Parse(IO.File.ReadAllText(path, Encoding.UTF8))
+            Dim entries = TryCast(info("entries"), JArray)
+            If entries Is Nothing Then
+                entries = New JArray()
+                info("entries") = entries
+            End If
+            entries.Add(New JObject From {{"path", relative.Replace("\"c, "/"c)}, {"action", action}})
+            IO.File.WriteAllText(path, info.ToString(Newtonsoft.Json.Formatting.Indented), Encoding.UTF8)
+        Catch ex As Exception
+            Logger.Warn(ex, "写入恢复点记录失败")
+        End Try
+    End Sub
+
+    Public Function LoadBackupPoints(instancePath As String) As List(Of IotaBackupPoint)
+        Dim result As New List(Of IotaBackupPoint)
+        If String.IsNullOrWhiteSpace(instancePath) Then Return result
+        Dim root = IO.Path.Combine(instancePath, ".iota-backup")
+        If Not IO.Directory.Exists(root) Then Return result
+        For Each dir In IO.Directory.EnumerateDirectories(root)
+            Dim metaPath = IO.Path.Combine(dir, "restore.json")
+            If Not IO.File.Exists(metaPath) Then Continue For
+            Try
+                Dim info = JObject.Parse(IO.File.ReadAllText(metaPath, Encoding.UTF8))
+                Dim entries = TryCast(info("entries"), JArray)
+                result.Add(New IotaBackupPoint With {
+                    .Directory = dir,
+                    .CreatedAt = If(info("createdAt")?.ToString(), IO.Path.GetFileName(dir)),
+                    .FromRelease = If(info("fromRelease")?.ToString(), ""),
+                    .ToRelease = If(info("toRelease")?.ToString(), ""),
+                    .EntryCount = If(entries Is Nothing, 0, entries.Count)})
+            Catch ex As Exception
+                Logger.Warn(ex, "跳过损坏的 Iota 恢复点：" & dir)
+            End Try
+        Next
+        Return result.OrderByDescending(Function(x) x.CreatedAt).ToList()
+    End Function
+
+    Public Sub RestoreBackupPoint(point As IotaBackupPoint)
+        If point Is Nothing Then Throw New Exception("恢复点不存在")
+        Dim metaPath = IO.Path.Combine(point.Directory, "restore.json")
+        Dim info = JObject.Parse(IO.File.ReadAllText(metaPath, Encoding.UTF8))
+        Dim entries = DirectCast(info("entries"), JArray)
+        Dim root = NormalizeInstanceRoot(point.Directory)
+        For Each entry In entries.OfType(Of JObject)()
+            Dim relative = entry("path").ToString()
+            Dim action = entry("action").ToString()
+            Dim target = SafeTargetPath(root, relative)
+            Select Case action
+                Case "restore"
+                    Dim sourceFile = IO.Path.Combine(point.Directory, relative.Replace("/"c, "\"c))
+                    If Not IO.File.Exists(sourceFile) Then Throw New Exception("恢复点缺少文件：" & relative)
+                    IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(target))
+                    IO.File.Copy(sourceFile, target, True)
+                Case "delete"
+                    If IO.File.Exists(target) Then IO.File.Delete(target)
+            End Select
+        Next
+        '恢复后丢弃状态，下次同步会重新比对
+        Dim statePath = IO.Path.Combine(root, ".iota-sync-state.json")
+        If IO.File.Exists(statePath) Then IO.File.Delete(statePath)
+        AppendHistory(Nothing, "已恢复", entries.Count, GetDirectorySize(point.Directory),
+                      "已恢复到 " & point.CreatedAt & " 的同步前状态")
+        Hint("已恢复到同步前状态。", HintType.Green)
+    End Sub
+
+    Private Function GetDirectorySize(path As String) As Long
+        Try
+            Dim size As Long = 0
+            For Each file In IO.Directory.EnumerateFiles(path, "*", IO.SearchOption.AllDirectories)
+                size += New IO.FileInfo(file).Length
+            Next
+            Return size
+        Catch ex As Exception
+            Return 0
+        End Try
+    End Function
+
+    Private Function NormalizeInstanceRoot(backupDir As String) As String
+        Dim dir = backupDir.TrimEnd("\"c) & "\"
+        Dim index = dir.IndexOf("\.iota-backup\", StringComparison.OrdinalIgnoreCase)
+        If index < 0 Then Throw New Exception("无法识别恢复点所属的实例目录")
+        Return dir.Substring(0, index).TrimEnd("\"c) & "\"
+    End Function
+
+#End Region
+
+#Region "网络请求"
+
+    Private Function RequestJson(address As String, code As String, endpoint As String,
+                                 Optional instanceId As Integer? = Nothing) As JObject
         Using client As New HttpClient()
-            client.Timeout = TimeSpan.FromSeconds(30) : client.DefaultRequestHeaders.Add("X-Iota-Sync-Code", code)
+            client.Timeout = TimeSpan.FromSeconds(30)
+            client.DefaultRequestHeaders.Add("X-Iota-Sync-Code", code)
             Dim url = address.TrimEnd("/"c) & "/api/plugins/mslx-plugin-iota-sync/sync/" & endpoint
             If instanceId.HasValue Then url &= "?instanceId=" & instanceId.Value.ToString(Globalization.CultureInfo.InvariantCulture)
             Dim response = client.GetAsync(url).Result
-            response.EnsureSuccessStatusCode() : Return JObject.Parse(response.Content.ReadAsStringAsync().Result)
+            response.EnsureSuccessStatusCode()
+            Return JObject.Parse(response.Content.ReadAsStringAsync().Result)
         End Using
     End Function
 
-    Private Sub DownloadFile(source As JObject, relative As String, target As String, expected As String)
-        Directory.CreateDirectory(IO.Path.GetDirectoryName(target))
+    Public Function TestSourceConnection(source As JObject) As IotaTestResult
+        Dim result As New IotaTestResult()
+        Try
+            If source Is Nothing Then Throw New Exception("同步源不存在")
+            If source("address") Is Nothing OrElse source("code") Is Nothing Then Throw New Exception("同步源缺少地址或同步码")
+            Dim instanceId As Integer? = Nothing
+            If source("instanceId") IsNot Nothing Then instanceId = CInt(source("instanceId"))
+            Dim watch = Stopwatch.StartNew()
+            Dim info = RequestJson(source("address").ToString(), source("code").ToString(), "source")
+            If info("instanceName") IsNot Nothing Then result.InstanceName = info("instanceName").ToString()
+            Dim manifest = RequestJson(source("address").ToString(), source("code").ToString(), "manifest", instanceId)
+            If manifest("instanceName") IsNot Nothing Then result.InstanceName = manifest("instanceName").ToString()
+            watch.Stop()
+            result.Ok = True
+            result.Latency = CInt(watch.ElapsedMilliseconds)
+            result.Message = "地址、同步码、实例与 manifest 清单均可正常访问"
+        Catch ex As Exception
+            result.Ok = False
+            result.Message = ex.Message
+        End Try
+        Return result
+    End Function
+
+    Private Sub DownloadFile(source As JObject, relative As String, target As String, expected As String,
+                             expectedSize As Long, token As CancellationToken, onProgress As Action(Of Long))
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(target))
         Dim temp = target & ".iota-downloading"
-        Using client As New HttpClient()
-            client.DefaultRequestHeaders.Add("X-Iota-Sync-Code", source("code").ToString())
-            Dim url = source("address").ToString().TrimEnd("/"c) & "/api/plugins/mslx-plugin-iota-sync/sync/files/" & String.Join("/", relative.Split("/"c).Select(Function(x) Uri.EscapeDataString(x)))
-            url &= "?instanceId=" & CInt(source("instanceId")).ToString(Globalization.CultureInfo.InvariantCulture)
-            Using input = client.GetStreamAsync(url).Result, output = File.Create(temp) : input.CopyTo(output) : End Using
-        End Using
-        If Sha256(temp) <> expected Then File.Delete(temp) : Throw New Exception("文件校验失败：" & relative)
-        If File.Exists(target) Then File.Delete(target)
-        File.Move(temp, target)
+        Dim lastError As Exception = Nothing
+        For attempt = 1 To 3
+            token.ThrowIfCancellationRequested()
+            Dim reported As Long = 0
+            Try
+                Dim offset As Long = 0
+                If IO.File.Exists(temp) Then offset = New IO.FileInfo(temp).Length
+                If offset > 0 Then
+                    If expectedSize > 0 AndAlso offset = expectedSize AndAlso Sha256(temp) = expected Then
+                        ReplaceFile(temp, target)
+                        onProgress(offset)
+                        Return
+                    End If
+                    If expectedSize > 0 AndAlso offset > expectedSize Then
+                        IO.File.Delete(temp)
+                        offset = 0
+                    End If
+                End If
+                Using client As New HttpClient()
+                    client.Timeout = TimeSpan.FromMinutes(10)
+                    client.DefaultRequestHeaders.Add("X-Iota-Sync-Code", source("code").ToString())
+                    Dim url = source("address").ToString().TrimEnd("/"c) &
+                              "/api/plugins/mslx-plugin-iota-sync/sync/files/" &
+                              String.Join("/", relative.Split("/"c).Select(Function(x) Uri.EscapeDataString(x)))
+                    url &= "?instanceId=" & CInt(source("instanceId")).ToString(Globalization.CultureInfo.InvariantCulture)
+                    Dim request As New HttpRequestMessage(HttpMethod.Get, url)
+                    If offset > 0 Then request.Headers.Range = New System.Net.Http.Headers.RangeHeaderValue(offset, Nothing)
+                    Using response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).Result
+                        If offset > 0 AndAlso response.StatusCode <> HttpStatusCode.PartialContent Then offset = 0
+                        response.EnsureSuccessStatusCode()
+                        Using input = response.Content.ReadAsStreamAsync().Result
+                            Using output As New IO.FileStream(temp, If(offset > 0, IO.FileMode.Append, IO.FileMode.Create),
+                                                              IO.FileAccess.Write, IO.FileShare.None)
+                                Dim buffer(65535) As Byte
+                                Do
+                                    token.ThrowIfCancellationRequested()
+                                    Dim read = input.Read(buffer, 0, buffer.Length)
+                                    If read <= 0 Then Exit Do
+                                    output.Write(buffer, 0, read)
+                                    reported += read
+                                    onProgress(reported)
+                                Loop
+                            End Using
+                        End Using
+                    End Using
+                End Using
+                If Sha256(temp) <> expected Then Throw New Exception("文件校验失败")
+                ReplaceFile(temp, target)
+                Return
+            Catch ex As OperationCanceledException
+                Throw
+            Catch ex As Exception
+                lastError = ex
+                Logger.Warn(ex, $"下载 {relative} 第 {attempt} 次失败")
+                If attempt < 3 Then Thread.Sleep(1200)
+            End Try
+        Next
+        Throw New Exception($"下载失败（已重试 3 次）：{relative}：{If(lastError Is Nothing, "", lastError.Message)}")
     End Sub
 
-    Private Sub BackupFile(file As String, root As String, backupRoot As String)
-        Dim relative = file.Substring(root.Length), target = backupRoot & relative
-        Directory.CreateDirectory(IO.Path.GetDirectoryName(target)) : IO.File.Copy(file, target, True)
+    Private Sub ReplaceFile(temp As String, target As String)
+        If IO.File.Exists(target) Then IO.File.Delete(target)
+        IO.File.Move(temp, target)
     End Sub
+
+#End Region
+
+#Region "诊断"
+
+    Public Function BuildDiagnosticReport(source As JObject, Optional plan As IotaSyncPlan = Nothing) As String
+        Dim builder As New StringBuilder()
+        builder.AppendLine("PCL IO 同步诊断报告")
+        builder.AppendLine("生成时间：" & Date.Now.ToString("yyyy-MM-dd HH:mm:ss zzz"))
+        builder.AppendLine("启动器版本：" & IotaLauncherVersion)
+        builder.AppendLine("系统：" & Environment.OSVersion.ToString())
+        builder.AppendLine("运行库：" & Environment.Version.ToString())
+        builder.AppendLine()
+        If source Is Nothing Then
+            builder.AppendLine("同步源：未选择")
+            Return builder.ToString()
+        End If
+        builder.AppendLine("同步源：" & If(source("instanceName")?.ToString(), ""))
+        builder.AppendLine("地址：" & If(source("address")?.ToString(), ""))
+        builder.AppendLine("实例：" & If(source("instanceId")?.ToString(), ""))
+        builder.AppendLine("绑定目录：" & ResolveInstancePath(source))
+        Dim code = If(source("code")?.ToString(), "")
+        builder.AppendLine("同步码：" & New String("*"c, Math.Min(code.Length, 8)) & "（已脱敏，长度 " & code.Length & "）")
+        builder.AppendLine()
+        builder.AppendLine("连接检查：")
+        Dim test = TestSourceConnection(source)
+        builder.AppendLine(If(test.Ok, $"通过，{test.Latency} ms，{test.Message}", "失败：" & test.Message))
+        builder.AppendLine()
+        builder.AppendLine("当前差异：")
+        Try
+            If plan Is Nothing Then plan = BuildSyncPlan(source)
+            builder.AppendLine(SyncPlanSummary(plan))
+            For Each item In plan.Items.Take(80)
+                builder.AppendLine($"  [{item.Kind}] {item.Path}  {item.Reason}")
+            Next
+        Catch ex As Exception
+            builder.AppendLine("差异扫描失败：" & ex.Message)
+        End Try
+        builder.AppendLine()
+        builder.AppendLine("最近同步历史：")
+        Dim history = LoadIotaHistory()
+        For Each entry In history.OfType(Of JObject)().Reverse().Take(5)
+            builder.AppendLine($"  {entry("time")} | {entry("result")} | {entry("fileCount")} 个文件 | " &
+                               $"{FormatIotaSize(If(entry("bytes") Is Nothing, 0L, CLng(entry("bytes"))))} | {entry("message")}")
+        Next
+        Return builder.ToString()
+    End Function
+
+    Public Function FormatIotaSize(bytes As Long) As String
+        If bytes < 1024 Then Return bytes & " B"
+        If bytes < 1024 * 1024 Then Return Math.Round(bytes / 1024, 1) & " KB"
+        If bytes < 1024L * 1024 * 1024 Then Return Math.Round(bytes / 1024 / 1024, 1) & " MB"
+        Return Math.Round(bytes / 1024 / 1024 / 1024, 2) & " GB"
+    End Function
+
+#End Region
+
+#Region "文件工具"
+
+    ''' <summary>把清单中的相对路径安全地转换为实例内的绝对路径，禁止路径穿越。</summary>
+    Public Function SafeTargetPath(root As String, relative As String) As String
+        If String.IsNullOrWhiteSpace(relative) Then Throw New Exception("清单包含非法路径：" & relative)
+        Dim rel = relative.Replace("/"c, "\"c)
+        If rel.Contains(":") OrElse rel.StartsWith("\"c) Then Throw New Exception("清单包含非法路径：" & relative)
+        Dim parts = rel.Split("\"c)
+        If parts.Any(Function(p) p = "" OrElse p = "." OrElse p = "..") Then Throw New Exception("清单包含非法路径：" & relative)
+        Dim rootFull = IO.Path.GetFullPath(root).TrimEnd("\"c) & "\"
+        Dim targetFull = IO.Path.GetFullPath(IO.Path.Combine(rootFull, rel))
+        If Not targetFull.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase) Then
+            Throw New Exception("清单包含非法路径：" & relative)
+        End If
+        Return targetFull
+    End Function
+
+    Private Sub BackupFile(file As String, root As String, backupRoot As String, action As String)
+        Dim relative = file.Substring(root.Length).Replace("\"c, "/"c)
+        Dim target = backupRoot & relative.Replace("/"c, "\"c)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(target))
+        IO.File.Copy(file, target, True)
+        AddRestoreEntry(backupRoot, relative, action)
+    End Sub
+
     Private Function FileMatches(file As String, expected As String) As Boolean
         Return IO.File.Exists(file) AndAlso String.Equals(Sha256(file), expected, StringComparison.OrdinalIgnoreCase)
     End Function
-    Private Function Sha256(file As String) As String
-        Using stream = IO.File.OpenRead(file), sha = Security.Cryptography.SHA256.Create()
-            Return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant()
+
+    Public Function Sha256(file As String) As String
+        Using stream = IO.File.OpenRead(file)
+            Using sha = System.Security.Cryptography.SHA256.Create()
+                Return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant()
+            End Using
         End Using
     End Function
 
-    Private Function LoadSourcesWithReplacement(updated As JObject) As JArray
-        Dim sources = LoadSources()
-        For i = 0 To sources.Count - 1
-            If String.Equals(sources(i)("address")?.ToString(), updated("address")?.ToString(), StringComparison.OrdinalIgnoreCase) AndAlso
-               sources(i)("instanceId")?.ToString() = updated("instanceId")?.ToString() Then sources(i) = updated : Exit For
-        Next
-        Return sources
-    End Function
+#End Region
+
 End Module

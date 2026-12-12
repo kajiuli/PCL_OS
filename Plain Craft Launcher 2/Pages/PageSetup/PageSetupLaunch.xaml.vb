@@ -1,10 +1,6 @@
 Public Class PageSetupLaunch
-    Private Sub BtnIotaAddSource_Click() Handles BtnIotaAddSource.Click
-        AddSourceInteractive()
-    End Sub
-
-    Private Sub BtnIotaManageSource_Click() Handles BtnIotaManageSource.Click
-        ManageSourcesInteractive()
+    Private Sub BtnIotaOpenPage_Click() Handles BtnIotaOpenPage.Click
+        FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupIota)
     End Sub
 
     Private Sub PageSetupLaunch_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
