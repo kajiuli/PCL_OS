@@ -30,9 +30,9 @@
                             <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
                         </Image.Clip>
                     </Image>
-                    <local:MyButton Text="赞助 PCL OS" Grid.Column="2" Grid.Row="0" Height="35" ColorType="Highlight"
-                                    local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://afdian.com/a/kajiuli" />
                     <local:MyListItem IsHitTestVisible="False" Title="Kajiuli" Margin="-5,0,15,0" Info="PCL OS 的维护者，负责客户端同步与后续更新。" Grid.Row="2" Grid.Column="1" />
+                    <local:MyButton Text="赞助 PCL OS" Grid.Column="2" Grid.Row="2" Height="35" ColorType="Highlight"
+                                    local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://afdian.com/a/kajiuli" />
                     <Image Source="/Plain Craft Launcher OS;component/Images/Heads/kajiuli.png" Grid.Row="2" Margin="3">
                         <Image.Clip>
                             <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
