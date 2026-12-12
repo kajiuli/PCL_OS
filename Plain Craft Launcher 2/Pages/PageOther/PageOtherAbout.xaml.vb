@@ -43,7 +43,13 @@
                             LabSponsorTip.Text = $"感谢以下 {names.Count} 位赞助者对 PCL OS 的支持！"
                             PanSponsorNames.Children.Clear()
                             For Each sponsorName In names
-                                PanSponsorNames.Children.Add(New TextBlock With {.Text = sponsorName, .Margin = New Thickness(0, 1.5, 6, 0)})
+                                Dim tag As New Border With {
+                                    .Margin = New Thickness(0, 0, 7, 7),
+                                    .Padding = New Thickness(9, 3, 9, 3),
+                                    .CornerRadius = New CornerRadius(9)}
+                                tag.SetResourceReference(Border.BackgroundProperty, "ColorBrush7")
+                                tag.Child = New TextBlock With {.Text = sponsorName, .FontSize = 12}
+                                PanSponsorNames.Children.Add(tag)
                             Next
                         End Sub)
             End Using

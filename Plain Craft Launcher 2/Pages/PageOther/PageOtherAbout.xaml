@@ -96,8 +96,10 @@
             <local:MyCard Margin="0,0,0,15" Title="赞助者">
                 <StackPanel Margin="25,40,19,20">
                     <TextBlock x:Name="LabSponsorTip" HorizontalAlignment="Left" Text="感谢 kajiuli 对 PCL OS 的支持！" Margin="0,0,25,5.5" TextTrimming="None" TextWrapping="WrapWithOverflow" />
-                    <WrapPanel x:Name="PanSponsorNames" Margin="0,0,0,10">
-                        <TextBlock Margin="0,1.5,6,0" Text="kajiuli" />
+                    <WrapPanel x:Name="PanSponsorNames" Margin="0,0,0,8">
+                        <Border Margin="0,0,7,7" Padding="9,3" CornerRadius="9" Background="{DynamicResource ColorBrush7}">
+                            <TextBlock Text="kajiuli" FontSize="12" />
+                        </Border>
                     </WrapPanel>
                     <Grid Height="35">
                         <Grid.ColumnDefinitions>
