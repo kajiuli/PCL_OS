@@ -26,7 +26,7 @@ Public Class PageSetupLeft
         ElseIf Not Settings.Get(Of Boolean)("UiHiddenSetupLink") Then
             ItemLink.SetChecked(True, False, False)
         Else
-            ItemIota.SetChecked(True, False, False)
+            ItemLaunch.SetChecked(True, False, False)
         End If
     End Sub
     Private Sub PageOtherLeft_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
@@ -51,14 +51,14 @@ Public Class PageSetupLeft
         ElseIf Not Settings.Get(Of Boolean)("UiHiddenSetupLink") Then
             PageID = FormMain.PageSubType.SetupLink
         Else
-            PageID = FormMain.PageSubType.SetupIota
+            PageID = FormMain.PageSubType.SetupLaunch
         End If
     End Sub
 
     ''' <summary>
     ''' 勾选事件改变页面。
     ''' </summary>
-    Private Sub PageCheck(sender As MyListItem, e As EventArgs) Handles ItemLaunch.Check, ItemSystem.Check, ItemUI.Check, ItemLink.Check, ItemIota.Check
+    Private Sub PageCheck(sender As MyListItem, e As EventArgs) Handles ItemLaunch.Check, ItemSystem.Check, ItemUI.Check, ItemLink.Check
         '尚未初始化控件属性时，sender.Tag 为 Nothing，会跳过切换，且由于 PageID 默认为 0 而切换到第一个页面
         '若使用 IsLoaded，则会导致模拟点击不被执行（模拟点击切换页面时，控件的 IsLoaded 为 False）
         If sender.Tag IsNot Nothing Then PageChange(Val(sender.Tag))
@@ -82,9 +82,6 @@ Public Class PageSetupLeft
             Case FormMain.PageSubType.SetupSystem
                 If FrmSetupSystem Is Nothing Then FrmSetupSystem = New PageSetupSystem
                 Return FrmSetupSystem
-            Case FormMain.PageSubType.SetupIota
-                If FrmSetupIota Is Nothing Then FrmSetupIota = New PageSetupIota
-                Return FrmSetupIota
             Case Else
                 Throw New Exception("未知的设置子页面种类：" & ID)
         End Select
@@ -112,9 +109,6 @@ Public Class PageSetupLeft
                 Case FormMain.PageSubType.SetupSystem
                     If IsNothing(FrmSetupSystem) Then FrmSetupSystem = New PageSetupSystem
                     PageChangeRun(FrmSetupSystem)
-                Case FormMain.PageSubType.SetupIota
-                    If IsNothing(FrmSetupIota) Then FrmSetupIota = New PageSetupIota
-                    PageChangeRun(FrmSetupIota)
                 Case Else
                     Throw New Exception("未知的设置子页面种类：" & ID)
             End Select
@@ -174,13 +168,6 @@ Public Class PageSetupLeft
                     If IsNothing(FrmSetupLink) Then FrmSetupLink = New PageSetupLink
                     FrmSetupLink.Reset()
                     ItemLink.Checked = True
-                End If
-            Case FormMain.PageSubType.SetupIota
-                If MyMsgBox("是否要清空全部同步源？该操作不可撤销，已经同步的游戏文件不会被删除。", "初始化确认",, "取消", IsWarn:=True) = 1 Then
-                    SaveSources(New JArray())
-                    ClearManifestCache()
-                    If FrmSetupIota IsNot Nothing Then FrmSetupIota.RefreshSources()
-                    ItemIota.Checked = True
                 End If
         End Select
     End Sub

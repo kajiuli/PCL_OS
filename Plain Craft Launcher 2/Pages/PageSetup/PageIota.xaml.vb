@@ -5,9 +5,9 @@ Imports System.Windows.Input
 Imports Newtonsoft.Json.Linq
 
 ''' <summary>
-''' 设置 → 同步：同步源管理、差异预览、手动同步、可选内容、忽略规则、恢复点与诊断。
+''' 同步：同步源管理、差异预览、手动同步、可选内容、忽略规则、恢复点与诊断。
 ''' </summary>
-Public Class PageSetupIota
+Public Class PageIota
 
     Private Sources As New List(Of JObject)
     Private SelectedIndex As Integer = -1
@@ -19,7 +19,7 @@ Public Class PageSetupIota
 
 #Region "加载与刷新"
 
-    Private Sub PageSetupIota_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+    Private Sub PageIota_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         PanBack.ScrollToHome()
         If Not IsProgressBound Then
             IsProgressBound = True
@@ -28,7 +28,7 @@ Public Class PageSetupIota
         RefreshSources()
     End Sub
 
-    Private Sub PageSetupIota_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
+    Private Sub PageIota_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
         If IsProgressBound Then
             RemoveHandler IotaSyncProgressChanged, AddressOf OnSyncProgressChanged
             IsProgressBound = False

@@ -1,4 +1,4 @@
-Imports System.ComponentModel
+﻿Imports System.ComponentModel
 Imports System.Windows.Interop
 
 Public Class FormMain
@@ -1150,9 +1150,13 @@ Public Class FormMain
         ''' </summary>
         Setup = 3
         ''' <summary>
+        ''' 同步。
+        ''' </summary>
+        Iota = 4
+        ''' <summary>
         ''' 更多。
         ''' </summary>
-        Other = 4
+        Other = 5
         ''' <summary>
         ''' 版本选择。这是一个副页面。
         ''' </summary>
@@ -1190,7 +1194,6 @@ Public Class FormMain
         SetupLink = 1
         SetupUI = 2
         SetupSystem = 3
-        SetupIota = 4
         LinkMain = 0
         OtherHelp = 0
         OtherAbout = 1
@@ -1343,7 +1346,7 @@ Public Class FormMain
     ''' <summary>
     ''' 通过点击导航栏改变页面。
     ''' </summary>
-    Private Sub BtnTitleSelect_Click(sender As MyRadioButton, raiseByMouse As Boolean) Handles BtnTitleSelect0.Check, BtnTitleSelect1.Check, BtnTitleSelect2.Check, BtnTitleSelect3.Check, BtnTitleSelect4.Check
+    Private Sub BtnTitleSelect_Click(sender As MyRadioButton, raiseByMouse As Boolean) Handles BtnTitleSelect0.Check, BtnTitleSelect1.Check, BtnTitleSelect2.Check, BtnTitleSelect3.Check, BtnTitleSelect4.Check, BtnTitleSelect5.Check
         If IsChangingPage Then Return
         PageChangeActual(Val(sender.Tag))
     End Sub
@@ -1424,6 +1427,10 @@ Public Class FormMain
                 Case PageType.Setup '设置
                     If FrmSetupLeft Is Nothing Then FrmSetupLeft = New PageSetupLeft
                     PageChangeAnim(FrmSetupLeft, FrmSetupLeft.PageGet(SubType))
+                Case PageType.Iota '同步
+                    If FrmIota Is Nothing Then FrmIota = New PageIota
+                    PageChangeAnim(New MyPageLeft, FrmIota)
+                    FrmIota.RefreshSources()
                 Case PageType.Other '更多
                     If FrmOtherLeft Is Nothing Then FrmOtherLeft = New PageOtherLeft
                     PageChangeAnim(FrmOtherLeft, FrmOtherLeft.PageGet(SubType))
