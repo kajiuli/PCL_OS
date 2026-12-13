@@ -8,17 +8,26 @@ Public Module ModBase
     '下列版本信息由更新器自动修改
     Public Const VersionBaseName As String = "0.0.3" '显示用版本名
     Public Const CommitHash As String = "" 'Commit Hash，由 GitHub Workflow 自动替换
+    Public Const BuildTag As String = "" '构建用途标记："" = 正式发布，test = 测试包，debug = 自用调试包（由 Workflow 替换）
 #If RELEASE Then
     Public Const VersionCode As Integer = 1000 '正式版
 #Else
     Public Const VersionCode As Integer = 1001 '快照版
 #End If
 
-    '版本信息：短哈希由 CI 写入 CommitHash，本地编译时为空就不显示
+    '版本信息：只有测试包和自用调试包才显示短哈希，正式发布只显示 0.0.3 这样的版本号
     Public ReadOnly Property VersionDisplay As String
         Get
             Dim Hash7 As String = If(CommitHash.Length >= 7, CommitHash.Substring(0, 7), CommitHash)
-            Return BuildTypeDisplay & " " & VersionBaseName & If(Hash7 = "", "", "-" & Hash7)
+            If BuildTag = "" Then Return BuildTypeDisplay & " " & VersionBaseName
+            Dim Kind As String = BuildTypeDisplay
+            Select Case BuildTag
+                Case "test"
+                    Kind = "测试版"
+                Case "debug"
+                    Kind = "调试版"
+            End Select
+            Return Kind & " " & VersionBaseName & If(Hash7 = "", "", "-" & Hash7)
         End Get
     End Property
     ''' <summary>

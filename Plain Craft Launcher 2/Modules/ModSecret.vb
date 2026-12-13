@@ -267,12 +267,41 @@ Friend Module ModSecret
         End Sub)
     End Sub
     Friend Sub ThemeCheckAll(EffectSetup As Boolean)
+        '主题可选状态由设置页自己按解锁来源逐个刷新，这里不需要额外动作
     End Sub
+
+    ''' <summary>这个隐藏主题是否已经通过它自己的条件解锁（正版登录、次数、解密等）。</summary>
     Friend Function ThemeCheckOne(Id As Integer) As Boolean
+        Dim Raw As String = Settings.Get(Of String)("SecretThemeUnlocked")
+        If String.IsNullOrWhiteSpace(Raw) Then Return False
+        For Each Part As String In Raw.Split(","c)
+            Dim Value As Integer
+            If Integer.TryParse(Part.Trim(), Value) AndAlso Value = Id Then Return True
+        Next
+        Return False
+    End Function
+
+    ''' <summary>
+    ''' 解锁一个隐藏主题。返回值表示「这次是否真的新解锁」，调用方据此决定要不要弹提示。
+    ''' </summary>
+    Friend Function ThemeUnlock(Id As Integer, Optional ShowDoubleHint As Boolean = True, Optional UnlockHint As String = Nothing) As Boolean
+        If ThemeCheckOne(Id) Then Return False
+        Dim Raw As String = Settings.Get(Of String)("SecretThemeUnlocked")
+        Settings.Set("SecretThemeUnlocked", If(String.IsNullOrWhiteSpace(Raw), "", Raw.Trim() & ",") & Id.ToString())
+        If UnlockHint IsNot Nothing Then Hint(UnlockHint, HintType.Green)
         Return True
     End Function
-    Friend Function ThemeUnlock(Id As Integer, Optional ShowDoubleHint As Boolean = True, Optional UnlockHint As String = Nothing) As Boolean
-        Return False
+
+    ''' <summary>已解锁的隐藏主题编号列表。</summary>
+    Friend Function UnlockedThemeIds() As System.Collections.Generic.List(Of Integer)
+        Dim Result As New System.Collections.Generic.List(Of Integer)
+        Dim Raw As String = Settings.Get(Of String)("SecretThemeUnlocked")
+        If String.IsNullOrWhiteSpace(Raw) Then Return Result
+        For Each Part As String In Raw.Split(","c)
+            Dim Value As Integer
+            If Integer.TryParse(Part.Trim(), Value) AndAlso Not Result.Contains(Value) Then Result.Add(Value)
+        Next
+        Return Result
     End Function
 
 #End Region

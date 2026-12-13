@@ -8,10 +8,16 @@
         If BuildType = BuildTypes.Release Then
             PanLauncherHide.Visibility = If(ModAfdian.ThemeUnlocked, Visibility.Collapsed, Visibility.Visible)
         End If
-        '当前能解锁哪些赞助主题：真实赞助全开，开发者只开自己模拟的那个档位
+        '当前能解锁哪些赞助主题：真实赞助全开，开发者身份也全开（方便自己试效果）
         Dim UnlockedThemes As New List(Of Integer)
-        If ModAfdian.DonationUnlocked Then UnlockedThemes.AddRange(New Integer() {25, 26, 27, 28})
-        UnlockedThemes.AddRange(ModAfdian.DevPlanThemes)
+        If ModAfdian.DonationUnlocked OrElse ModGithub.GithubDeveloper Then
+            UnlockedThemes.AddRange(New Integer() {25, 26, 27, 28})
+        End If
+        '开发者选了模拟档位，就按那个档位收窄，用来测「某个档位只开哪几个主题」
+        If ModAfdian.DevPlanId <> "" Then
+            UnlockedThemes.Clear()
+            UnlockedThemes.AddRange(ModAfdian.DevPlanThemes)
+        End If
         '身份提示与退出登录入口，方便重新走一遍验证流程
         If ModAfdian.DonationUnlocked Then
             PanLauncherAccount.Visibility = Visibility.Visible
@@ -41,22 +47,30 @@
         RadioLauncherTheme27.ToolTip = If(RadioLauncherTheme27.IsEnabled, "已解锁，可以直接选", "赞助专属，赞助后解锁：厚实的金色")
         RadioLauncherTheme28.IsEnabled = UnlockedThemes.Contains(28)
         RadioLauncherTheme28.ToolTip = If(RadioLauncherTheme28.IsEnabled, "已解锁，可以直接选", "赞助专属，购买「秋仪金」皮肤后解锁：秋天的金黄")
-        '真实赞助解锁后，隐藏主题也可以直接选
-        If ModAfdian.ThemeUnlocked Then
-            For Each ThemeButton In {RadioLauncherTheme6, RadioLauncherTheme7, RadioLauncherTheme10,
-                                     RadioLauncherTheme11, RadioLauncherTheme12, RadioLauncherTheme13, RadioLauncherTheme14}
-                ThemeButton.IsEnabled = True
-                ThemeButton.ToolTip = "爱发电赞助已解锁"
-            Next
+        '隐藏主题：可能被游戏内条件（正版登录、次数、解密）解锁，也可能因为赞助全开
+        '提示要按来源写，别把「正版」写成「爱发电」
+        Dim HiddenSpent As Boolean = ModAfdian.ThemeUnlocked
+        Dim HiddenTip As String = If(ModAfdian.DonationUnlocked, "爱发电赞助已解锁", "开发者身份已解锁")
+        RadioLauncherTheme6.IsEnabled = HiddenSpent OrElse ThemeCheckOne(6)
+        RadioLauncherTheme6.ToolTip = If(ThemeCheckOne(6), "99 次重逢的喜悦", If(HiddenSpent, HiddenTip, "99 次重逢的喜悦"))
+        RadioLauncherTheme7.IsEnabled = HiddenSpent OrElse ThemeCheckOne(7)
+        RadioLauncherTheme7.ToolTip = If(ThemeCheckOne(7), "072 101 108 112 032 068 101 118 032 048 046 052 046 052", If(HiddenSpent, HiddenTip, "072 101 108 112 032 068 101 118 032 048 046 052 046 052"))
+        RadioLauncherTheme10.IsEnabled = HiddenSpent OrElse ThemeCheckOne(10)
+        RadioLauncherTheme10.ToolTip = If(ThemeCheckOne(10), "正版登录已解锁，感谢你支持正版游戏", If(HiddenSpent, HiddenTip, "进行一次正版登录，支持正版游戏！"))
+        RadioLauncherTheme12.IsEnabled = HiddenSpent OrElse ThemeCheckOne(12)
+        RadioLauncherTheme12.ToolTip = If(ThemeCheckOne(12), "滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多", If(HiddenSpent, HiddenTip, "滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多"))
+        RadioLauncherTheme13.IsEnabled = HiddenSpent OrElse ThemeCheckOne(13)
+        RadioLauncherTheme13.ToolTip = If(ThemeCheckOne(13), "这就是传说中的欧皇了吧", If(HiddenSpent, HiddenTip, "这就是传说中的欧皇了吧"))
+        RadioLauncherTheme14.IsEnabled = HiddenSpent OrElse ThemeCheckOne(14)
+        RadioLauncherTheme14.ToolTip = If(ThemeCheckOne(14), "五个隐藏主题都解锁了", If(HiddenSpent, HiddenTip, "需要解锁五个隐藏主题"))
+        RadioLauncherTheme11.IsEnabled = HiddenSpent OrElse ThemeCheckOne(11)
+        If HiddenSpent Then
             '极客蓝上原有一层透明的解密入口遮罩，解锁后要撤掉才能真正选中（右键仍可打开解密入口）
             LabLauncherTheme11Click.Visibility = Visibility.Collapsed
             RadioLauncherTheme11.ToolTip = "右键打开解密游戏入口"
         Else
-            For Each ThemeButton In {RadioLauncherTheme6, RadioLauncherTheme7, RadioLauncherTheme10,
-                                     RadioLauncherTheme11, RadioLauncherTheme12, RadioLauncherTheme13, RadioLauncherTheme14}
-                ThemeButton.IsEnabled = False
-            Next
             LabLauncherTheme11Click.Visibility = Visibility.Visible
+            RadioLauncherTheme11.ToolTip = "右键打开解密游戏入口"
         End If
         '解锁失效时，把仍在用的赞助专属主题回落到默认主题
         Dim CurrentTheme As Integer = Settings.Get(Of Integer)("UiLauncherTheme")

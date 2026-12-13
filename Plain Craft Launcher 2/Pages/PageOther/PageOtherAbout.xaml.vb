@@ -10,7 +10,10 @@
         If IsLoaded Then Return
         IsLoaded = True
 
-        ItemAboutPcl.Info = ItemAboutPcl.Info.Replace("%VERSION%", VersionDisplay).Replace("%VERSIONCODE%", VersionCode).Replace("%BRANCH%", CInt(BuildType))
+        '正式发布只显示版本号；测试包和调试包才把内部版本码一并显示出来，方便排查
+        Dim VersionText As String = VersionDisplay
+        If BuildTag <> "" Then VersionText &= $"（{VersionCode}.{CInt(BuildType)}）"
+        ItemAboutPcl.Info = ItemAboutPcl.Info.Replace("%VERSION%", VersionText)
 
         '异步拉取爱发电赞助者名单（失败时保留界面上的固定名单）
         LoadAfdianSponsors()

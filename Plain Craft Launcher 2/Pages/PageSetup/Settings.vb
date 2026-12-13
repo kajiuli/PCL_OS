@@ -40,11 +40,12 @@ Public Class Settings
         New Setting("SystemUpdateLogShown", "", Source:=Sources.Registry),
         New Setting("UiGlassPrevTransparent", -1), '切换玻璃主题前的不透明度
         New Setting("UiGlassPrevBlur", -1), '切换玻璃主题前的背景模糊
-        New Setting("SecretAfdianUserId", "", Source:=Sources.Registry, Encrypted:=True), '爱发电授权拿到的用户 ID
+        New Setting("SecretAfdianOrderNo", "", Source:=Sources.Registry, Encrypted:=True), '爱发电订单号（解锁凭证）
         New Setting("SecretAfdianUnlocked", False, Source:=Sources.Registry, Encrypted:=True), '爱发电赞助解锁标记
         New Setting("SecretGithubToken", "", Source:=Sources.Registry, Encrypted:=True), 'GitHub Device Flow 令牌
         New Setting("SecretGithubDeveloper", False, Source:=Sources.Registry, Encrypted:=True), 'GitHub 开发者标记
         New Setting("SecretDevPlanId", "", Source:=Sources.Registry, Encrypted:=True), '开发者模拟的赞助档位
+        New Setting("SecretThemeUnlocked", "", Source:=Sources.Registry, Encrypted:=True), '已通过游戏内条件解锁的隐藏主题（逗号分隔的主题编号）
         New Setting("SystemSystemActivity", 0),
         New Setting("SystemSystemTelemetry", True, Source:=Sources.Registry),
         New Setting("CacheDrops", "", Source:=Sources.Registry),
