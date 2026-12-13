@@ -465,7 +465,7 @@ Friend Module ModSecret
     ''' <summary>
     ''' 直接用附件的直链下载新版本，下载完成后询问是否立刻重启替换。
     ''' </summary>
-    Friend Sub StartUpdateInstall(info As ReleaseInfo)
+    Private Sub StartUpdateInstall(info As ReleaseInfo)
         If info Is Nothing Then Return
         If IsUpdateDownloading Then
             MyMsgBox("更新包正在下载，请稍候。", "更新", "我知道了")
