@@ -16,6 +16,9 @@
                 ThemeButton.IsEnabled = True
                 ThemeButton.ToolTip = "爱发电赞助已解锁"
             Next
+            '极客蓝上原有一层透明的解密入口遮罩，解锁后要撤掉才能真正选中（右键仍可打开解密入口）
+            LabLauncherTheme11Click.Visibility = Visibility.Collapsed
+            RadioLauncherTheme11.ToolTip = "右键打开解密游戏入口"
         Else
             '解锁失效时，把仍在使用的赞助专属主题回落到默认主题
             Dim CurrentTheme As Integer = Settings.Get(Of Integer)("UiLauncherTheme")
@@ -359,7 +362,7 @@ Refresh:
     End Sub
 
     Private Sub BtnLauncherHideAfdian_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherHideAfdian.Click
-        RunInThread(Sub() AfdianStartAuth())
+        AfdianUnlockInteractive()
     End Sub
 
     '主题
