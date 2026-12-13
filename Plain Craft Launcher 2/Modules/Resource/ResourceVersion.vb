@@ -1,4 +1,4 @@
-''' <summary>
+﻿''' <summary>
 ''' 社区资源的单个可下载版本。
 ''' </summary>
 Public Class ResourceVersion
@@ -132,9 +132,9 @@ Public Class ResourceVersion
                 'DownloadAddress
                 Dim Url = Data("downloadUrl").ToString
                 If Url = "" Then Url = $"https://edge.forgecdn.net/files/{CInt(.Id.ToString.Substring(0, 4))}/{CInt(.Id.ToString.Substring(4))}/{ .FileName}"
-                .DownloadUrls = ParseCurseForgeDownloadUrls(Url.Replace(.FileName, StringUtils.UrlEscape(.FileName))) '对脑残 CurseForge 的下载地址进行多种修正
-                .DownloadUrls.Add(DlSourceModGet(Url)) '添加镜像源；注意 MCIM 源不支持 URL 编码后的文件名，必须传入 URL 编码前的文件名
-                .DownloadUrls = .DownloadUrls.Distinct.ToList '最终去重
+                Dim OfficialUrls = ParseCurseForgeDownloadUrls(Url.Replace(.FileName, StringUtils.UrlEscape(.FileName))) '对脑残 CurseForge 的下载地址进行多种修正
+                '按「设置 → 其他 → 文件下载源」决定官方与镜像的先后；注意 MCIM 源不支持 URL 编码后的文件名，必须传入 URL 编码前的文件名
+                .DownloadUrls = DlSourceOrder(OfficialUrls, {DlSourceModGet(Url)}).Distinct.ToList
                 'Dependencies
                 If Data.ContainsKey("dependencies") Then
                     .RawDependencies = Data("dependencies").
@@ -174,7 +174,8 @@ Public Class ResourceVersion
                 If CType(Data("files"), JArray).Any() Then '可能为空
                     Dim File As JToken = Data("files")(0)
                     .FileName = File("filename")
-                    .DownloadUrls = New List(Of String) From {File("url"), DlSourceModGet(File("url"))}.Distinct.ToList '同时添加了镜像源
+                    '按「设置 → 其他 → 文件下载源」决定官方与镜像的先后
+                    .DownloadUrls = DlSourceOrder({File("url").ToString}, {DlSourceModGet(File("url").ToString)}).Distinct.ToList
                     .Size = File("size")
                     .Hash = File("hashes")("sha1")
                 End If

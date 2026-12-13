@@ -1,4 +1,4 @@
-Imports System.Collections.Generic
+﻿Imports System.Collections.Generic
 Imports System.Linq
 Imports System.Text
 Imports Newtonsoft.Json.Linq
@@ -227,12 +227,21 @@ Public Module ModIotaUI
         IotaStartSync()
     End Sub
 
-    Public Sub IotaStartSync()
-        IotaSyncRunning = True
+    ''' <summary>
+    ''' 同步的忙碌状态：启动阶段的自动同步也会走这里，保证同步页的「取消同步」随时可点。
+    ''' </summary>
+    Public Sub IotaSetBusy(Busy As Boolean)
+        IotaSyncRunning = Busy
         If FrmIotaPlan IsNot Nothing Then
-            FrmIotaPlan.BtnSync.IsEnabled = False
-            FrmIotaPlan.BtnScan.IsEnabled = False
-            FrmIotaPlan.BtnCancel.IsEnabled = True
+            FrmIotaPlan.BtnSync.IsEnabled = Not Busy
+            FrmIotaPlan.BtnScan.IsEnabled = Not Busy
+            FrmIotaPlan.BtnCancel.IsEnabled = Busy
+        End If
+    End Sub
+
+    Public Sub IotaStartSync()
+        IotaSetBusy(True)
+        If FrmIotaPlan IsNot Nothing Then
             FrmIotaPlan.BarProgress.Value = 0
             FrmIotaPlan.LabProgress.Text = "正在准备同步……"
         End If
@@ -264,12 +273,7 @@ Public Module ModIotaUI
     End Sub
 
     Public Sub IotaFinishSync()
-        IotaSyncRunning = False
-        If FrmIotaPlan IsNot Nothing Then
-            FrmIotaPlan.BtnSync.IsEnabled = True
-            FrmIotaPlan.BtnScan.IsEnabled = True
-            FrmIotaPlan.BtnCancel.IsEnabled = False
-        End If
+        IotaSetBusy(False)
     End Sub
 
     Public Sub IotaShowProgress(e As IotaSyncProgressEventArgs)

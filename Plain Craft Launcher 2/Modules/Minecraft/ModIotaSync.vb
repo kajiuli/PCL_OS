@@ -724,6 +724,8 @@ Public Module ModIotaSync
         Cancellation = New CancellationTokenSource()
         Dim token = Cancellation.Token
         LastFailed = ""
+        '启动阶段的自动同步也要让同步页的「取消同步」可用
+        ModIotaUI.IotaSetBusy(True)
         Dim backupRoot = PrepareRestoreEntry(plan)
         Dim bytesTotal = plan.PendingBytes
         Dim bytesDone As Long = 0
@@ -784,6 +786,7 @@ Public Module ModIotaSync
             Throw
         Finally
             Cancellation = Nothing
+            ModIotaUI.IotaSetBusy(False)
         End Try
     End Function
 
@@ -793,6 +796,8 @@ Public Module ModIotaSync
             Sub(text As String, progress As Double)
                 If Loader Is Nothing Then Return
                 Try
+                    '玩家在启动页点了「取消」时，把同步任务一起停掉，别让下载继续跑
+                    If Loader.IsCanceled Then CancelIotaSync()
                     If text <> "" Then Loader.Name = "PCL OS 同步：" & text
                     If progress >= 0 Then Loader.Progress = progress
                 Catch ex As Exception
@@ -863,6 +868,12 @@ Public Module ModIotaSync
             End Try
             stage("同步完成", 1)
         Catch ex As OperationCanceledException
+            IotaLaunchStage = Nothing
+            '取消后顺手刷新同步页，别让它停在半路的状态
+            Try
+                ModIotaUI.IotaRefreshAll()
+            Catch
+            End Try
             Throw
         Catch ex As Exception
             IotaLaunchStage = Nothing
@@ -1122,33 +1133,67 @@ Public Module ModIotaSync
             Dim reported As Long = 0
             Try
                 Dim offset As Long = 0
-                If IO.File.Exists(temp) Then offset = New IO.FileInfo(temp).Length
-                If offset > 0 Then
-                    If expectedSize > 0 AndAlso offset = expectedSize AndAlso Sha256(temp) = expected Then
-                        ReplaceFile(temp, target)
-                        onProgress(offset)
-                        Return
-                    End If
-                    If expectedSize > 0 AndAlso offset > expectedSize Then
-                        IO.File.Delete(temp)
+                If IO.File.Exists(temp) Then
+                    Try
+                        offset = New IO.FileInfo(temp).Length
+                        If offset > 0 AndAlso expectedSize > 0 AndAlso offset = expectedSize AndAlso Sha256(temp) = expected Then
+                            ReplaceFile(temp, target)
+                            onProgress(offset)
+                            Return
+                        End If
+                    Catch ex As Exception
+                        '临时文件被占用或读不了，当作没有断点，换临时文件名重下
+                        Logger.Warn(ex, $"读取残留临时文件失败：{relative}")
+                        offset = -1
+                    End Try
+                    If offset >= 0 AndAlso expectedSize > 0 AndAlso offset > expectedSize Then
+                        Try
+                            IO.File.Delete(temp)
+                        Catch ex As Exception
+                            Logger.Warn(ex, $"清理过大的临时文件失败：{relative}")
+                        End Try
                         offset = 0
                     End If
                 End If
-                Using client As New HttpClient()
-                    client.Timeout = TimeSpan.FromMinutes(10)
-                    client.DefaultRequestHeaders.Add("X-Iota-Sync-Code", source("code").ToString())
-                    Dim url = CurrentIotaAddress().TrimEnd("/"c) &
-                              "/api/plugins/mslx-plugin-iota-sync/sync/files/" &
-                              String.Join("/", relative.Split("/"c).Select(Function(x) Uri.EscapeDataString(x)))
-                    url &= "?instanceId=" & CInt(source("instanceId")).ToString(Globalization.CultureInfo.InvariantCulture)
-                    Dim request As New HttpRequestMessage(HttpMethod.Get, url)
-                    If offset > 0 Then request.Headers.Range = New System.Net.Http.Headers.RangeHeaderValue(offset, Nothing)
-                    Using response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).Result
-                        If offset > 0 AndAlso response.StatusCode <> HttpStatusCode.PartialContent Then offset = 0
-                        response.EnsureSuccessStatusCode()
-                        Using input = response.Content.ReadAsStreamAsync().Result
-                            Using output As New IO.FileStream(temp, If(offset > 0, IO.FileMode.Append, IO.FileMode.Create),
-                                                              IO.FileAccess.Write, IO.FileShare.None)
+                '打开本地临时文件；被别的进程（残留的下载线程、杀毒软件）占着就换个临时文件名，别把整次同步拖挂
+                Dim tempFile As String = temp
+                Dim output As IO.FileStream = Nothing
+                If offset > 0 Then
+                    output = TryOpenTemp(tempFile, False) '续传，追加写
+                    If output Is Nothing Then offset = 0 '被占用时打不开，退回从头下
+                End If
+                If output Is Nothing Then
+                    If offset < 0 Then offset = 0
+                    output = TryOpenTemp(tempFile, True) '覆盖写，避免旧残片混进新文件
+                End If
+                If output Is Nothing Then
+                    tempFile = target & ".iota-downloading-" & RandomInteger(100000, 999999)
+                    offset = 0
+                    output = TryOpenTemp(tempFile, True)
+                End If
+                If output Is Nothing Then
+                    Throw New Exception("本地临时文件被其他程序占用，请关闭其他正在同步的窗口或安全软件后重试")
+                End If
+                Using output
+                    Using client As New HttpClient()
+                        client.Timeout = TimeSpan.FromMinutes(10)
+                        client.DefaultRequestHeaders.Add("X-Iota-Sync-Code", source("code").ToString())
+                        Dim url = CurrentIotaAddress().TrimEnd("/"c) &
+                                  "/api/plugins/mslx-plugin-iota-sync/sync/files/" &
+                                  String.Join("/", relative.Split("/"c).Select(Function(x) Uri.EscapeDataString(x)))
+                        url &= "?instanceId=" & CInt(source("instanceId")).ToString(Globalization.CultureInfo.InvariantCulture)
+                        Dim request As New HttpRequestMessage(HttpMethod.Get, url)
+                        If offset > 0 Then request.Headers.Range = New System.Net.Http.Headers.RangeHeaderValue(offset, Nothing)
+                        Using response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).Result
+                            If offset > 0 AndAlso response.StatusCode <> HttpStatusCode.PartialContent Then
+                                '服务端不支持续传，重头写
+                                output.SetLength(0)
+                                output.Position = 0
+                                reported = 0
+                                offset = 0
+                            End If
+                            response.EnsureSuccessStatusCode()
+                            Using input = response.Content.ReadAsStreamAsync().Result
                                 Dim buffer(65535) As Byte
                                 Do
                                     token.ThrowIfCancellationRequested()
@@ -1162,8 +1207,27 @@ Public Module ModIotaSync
                         End Using
                     End Using
                 End Using
-                If Sha256(temp) <> expected Then Throw New Exception("文件校验失败")
-                ReplaceFile(temp, target)
+                token.ThrowIfCancellationRequested() '取消后不要再算哈希、不要再落盘
+                If Sha256(tempFile) <> expected Then
+                    Try
+                        IO.File.Delete(tempFile)
+                    Catch ex As Exception
+                        Logger.Warn(ex, $"校验失败后删除临时文件失败：{relative}")
+                    End Try
+                    Throw New Exception("文件校验失败")
+                End If
+                ReplaceFile(tempFile, target)
+                '顺手清掉这个名字可能残留的其它临时分片
+                Try
+                    For Each leftover In IO.Directory.GetFiles(IO.Path.GetDirectoryName(target),
+                                                               IO.Path.GetFileName(target) & ".iota-downloading-*")
+                        Try
+                            IO.File.Delete(leftover)
+                        Catch
+                        End Try
+                    Next
+                Catch
+                End Try
                 Return
             Catch ex As OperationCanceledException
                 Throw
@@ -1176,9 +1240,29 @@ Public Module ModIotaSync
         Throw New Exception($"下载失败（已重试 3 次）：{relative}：{If(lastError Is Nothing, "", lastError.Message)}")
     End Sub
 
+    ''' <summary>以独占写入方式打开临时文件，被占用时返回 Nothing。Recreate 为 True 时清空重写。</summary>
+    Private Function TryOpenTemp(path As String, Recreate As Boolean) As IO.FileStream
+        Try
+            Dim mode As IO.FileMode = If(Recreate, IO.FileMode.Create, IO.FileMode.Append)
+            Return New IO.FileStream(path, mode, IO.FileAccess.Write, IO.FileShare.None)
+        Catch ex As Exception
+            Logger.Warn(ex, $"临时文件被占用：{IO.Path.GetFileName(path)}")
+            Return Nothing
+        End Try
+    End Function
+
     Private Sub ReplaceFile(temp As String, target As String)
-        If IO.File.Exists(target) Then IO.File.Delete(target)
-        IO.File.Move(temp, target)
+        For i = 1 To 5
+            Try
+                If IO.File.Exists(target) Then IO.File.Delete(target)
+                IO.File.Move(temp, target)
+                Return
+            Catch ex As IO.IOException When i < 5
+                '游戏或杀毒软件可能正占用目标文件，稍等再试
+                Logger.Warn(ex, $"替换文件失败，第 {i} 次重试：{IO.Path.GetFileName(target)}")
+                Thread.Sleep(200)
+            End Try
+        Next
     End Sub
 
 #End Region
