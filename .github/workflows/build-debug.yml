@@ -1,5 +1,6 @@
-name: Build Debug
-# 推送到 main 自动构建调试包；也可以手动 Actions → Build Debug → Run workflow
+name: Build Test
+# 测试版：和正式发布用同一套 Release 配置（不带调试信息），只出 artifact，不发 Release、不改版本号
+# 推送到 main 自动构建；也可以手动 Actions → Build Test → Run workflow
 on:
   push:
     branches:
@@ -10,8 +11,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  debug:
-    name: Debug
+  test:
+    name: Test
     runs-on: windows-latest
 
     steps:
@@ -51,7 +52,6 @@ jobs:
         (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "")', 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "${{ secrets.CLIENT_ID }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
         (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")', 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "${{ secrets.CURSEFORGE_API_KEY }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
         (gc "Plain Craft Launcher 2\Modules\Base\ModBase.vb") -replace 'Public Const CommitHash As String = ""', 'Public Const CommitHash As String = "${{ github.sha }}"' | Out-File "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
-        (gc "Plain Craft Launcher 2\Modules\Base\ModBase.vb") -replace 'Public Const VersionBaseName As String = "[0-9.]+"', 'Public Const VersionBaseName As String = "0.0.4"' | Out-File "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
 
     - name: Restore NuGet Packages
       run: dotnet restore PCLCS\PCLCS.csproj
@@ -60,7 +60,7 @@ jobs:
       id: build
       continue-on-error: true
       run: |
-        msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -p:Configuration=Debug *> build.log
+        msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -p:Configuration=Release *> build.log
         Get-Content build.log -Tail 40
 
     - name: Report Build Errors
@@ -78,5 +78,5 @@ jobs:
       if: steps.build.outcome == 'success'
       uses: actions/upload-artifact@v7
       with:
-        name: OS-0.0.4-${{ env.short }}
-        path: Plain Craft Launcher 2\obj\Debug\Plain Craft Launcher OS.exe
+        name: OS-Test-${{ env.short }}
+        path: Plain Craft Launcher 2\obj\Release\Plain Craft Launcher OS.exe
