@@ -38,6 +38,12 @@ Public Class Settings
         New Setting("SystemSystemUpdate", 0),
         New Setting("SystemAnnouncementSeen", "", Source:=Sources.Registry),
         New Setting("SystemUpdateLogShown", "", Source:=Sources.Registry),
+        '爱发电 OAuth2 授权（令牌与解锁标记，加密保存）
+        New Setting("SecretAfdianToken", "", Source:=Sources.Registry, Encrypted:=True),
+        New Setting("SecretAfdianUnlocked", False, Source:=Sources.Registry, Encrypted:=True),
+        'GitHub 开发者验证（Device Flow 令牌与开发者标记）
+        New Setting("SecretGithubToken", "", Source:=Sources.Registry, Encrypted:=True),
+        New Setting("SecretGithubDeveloper", False, Source:=Sources.Registry, Encrypted:=True),
         New Setting("SystemSystemActivity", 0),
         New Setting("SystemSystemTelemetry", True, Source:=Sources.Registry),
         New Setting("CacheDrops", "", Source:=Sources.Registry),

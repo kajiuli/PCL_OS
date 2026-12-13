@@ -134,6 +134,12 @@ RetryCacheCheck:
             Logger.Info($"程序路径：{PathExe}")
             Logger.Info($"系统编码：{Encoding.Default.HeaderName} ({Encoding.Default.CodePage}, GBK={IsGBKEncoding})")
             Logger.Info($"管理员权限：{WindowsUtils.HasAdminRole()}")
+            '信任作者自建域名的根证书（已装过会自动跳过）
+            EnsureRootCert()
+            '静默复验爱发电授权（未配置或未登录时什么都不做）
+            AfdianRefreshUnlock()
+            '静默复验 GitHub 开发者权限
+            GithubRefreshDeveloper()
             '检测异常环境
             If Paths.Base.Contains(Path.GetTempPath()) OrElse Paths.Base.Contains("AppData\Local\Temp\") Then
                 MyMsgBox("请将 PCL 从压缩包中解压后再使用！" & vbCrLf & "如果不会解压，可以在网上寻找教程。", "需要解压！", "我知道了", IsWarn:=True, ForceWait:=True)

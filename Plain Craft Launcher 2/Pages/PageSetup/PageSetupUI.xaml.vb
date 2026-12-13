@@ -4,8 +4,18 @@
         '重复加载部分
         PanBack.ScrollToHome()
         ThemeCheckAll(True)
-        '正式版中未赞助时遮挡主题颜色选择
-        If BuildType = BuildTypes.Release Then PanLauncherHide.Visibility = Visibility.Visible
+        '未赞助时遮挡主题颜色选择（正式版）
+        If BuildType = BuildTypes.Release Then
+            PanLauncherHide.Visibility = If(ModAfdian.ThemeUnlocked, Visibility.Collapsed, Visibility.Visible)
+        End If
+        '爱发电赞助解锁后，隐藏主题可以直接选
+        If ModAfdian.ThemeUnlocked Then
+            For Each ThemeButton In {RadioLauncherTheme6, RadioLauncherTheme7, RadioLauncherTheme10,
+                                     RadioLauncherTheme11, RadioLauncherTheme12, RadioLauncherTheme13, RadioLauncherTheme14}
+                ThemeButton.IsEnabled = True
+                ThemeButton.ToolTip = "爱发电赞助已解锁"
+            Next
+        End If
         If ThemeDontClick <> 0 Then
             Dim NewText As String = Nothing
             Select Case ThemeDontClick
@@ -333,6 +343,16 @@ Refresh:
                 FrmSetupUI.HintCustomWarn.Visibility = Visibility.Collapsed
         End Select
         FrmSetupUI.CardCustom.TriggerForceResize()
+    End Sub
+
+    '爱发电账号解锁
+    '开发者身份验证（GitHub Device Flow）
+    Private Sub BtnLauncherHideGithub_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherHideGithub.Click
+        RunInThread(Sub() GithubStartDeviceAuth())
+    End Sub
+
+    Private Sub BtnLauncherHideAfdian_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherHideAfdian.Click
+        RunInThread(Sub() AfdianStartAuth())
     End Sub
 
     '主题

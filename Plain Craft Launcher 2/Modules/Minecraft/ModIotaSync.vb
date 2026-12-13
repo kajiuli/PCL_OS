@@ -10,7 +10,7 @@ Imports Newtonsoft.Json.Linq
 
 ''' <summary>
 ''' MSLX Iota 客户端同步（PCL OS 1.3.2 行为）。
-''' 负责同步源管理、差异扫描、更新执行、恢复点、历史与诊断。
+''' 负责同步源管理、差异扫描、更新执行、历史与诊断。
 ''' </summary>
 Public Module ModIotaSync
 
@@ -112,14 +112,6 @@ Public Module ModIotaSync
         Public Sha256 As String = ""
         Public LocalSha256 As String = ""
         Public KeepLocal As Boolean
-    End Class
-
-    Public Class IotaBackupPoint
-        Public Directory As String
-        Public CreatedAt As String = ""
-        Public FromRelease As String = ""
-        Public ToRelease As String = ""
-        Public EntryCount As Integer
     End Class
 
     Public Class IotaTestResult
@@ -726,7 +718,6 @@ Public Module ModIotaSync
         LastFailed = ""
         '启动阶段的自动同步也要让同步页的「取消同步」可用
         ModIotaUI.IotaSetBusy(True)
-        Dim backupRoot = PrepareRestoreEntry(plan)
         Dim bytesTotal = plan.PendingBytes
         Dim bytesDone As Long = 0
         Dim watch = Stopwatch.StartNew()
@@ -742,11 +733,6 @@ Public Module ModIotaSync
                 ReportSyncProgress(current, total, item.Path, bytesDone, bytesTotal,
                                    If(watch.ElapsedMilliseconds > 0, bytesDone / watch.Elapsed.TotalSeconds, 0))
                 Dim target = SafeTargetPath(plan.InstancePath, item.Path)
-                If IO.File.Exists(target) Then
-                    BackupFile(target, plan.InstancePath, backupRoot, "restore")
-                Else
-                    AddRestoreEntry(backupRoot, item.Path, "delete")
-                End If
                 Dim before = bytesDone
                 DownloadFile(plan.Source, item.Path, target, item.Sha256, item.Size, token,
                              Sub(delta)
@@ -761,10 +747,7 @@ Public Module ModIotaSync
                 token.ThrowIfCancellationRequested()
                 current += 1
                 Dim target = SafeTargetPath(plan.InstancePath, item.Path)
-                If IO.File.Exists(target) Then
-                    BackupFile(target, plan.InstancePath, backupRoot, "restore")
-                    IO.File.Delete(target)
-                End If
+                If IO.File.Exists(target) Then IO.File.Delete(target)
                 deletedPaths.Add(item.Path)
                 ReportSyncProgress(current, total, item.Path, bytesDone, bytesTotal,
                                    If(watch.ElapsedMilliseconds > 0, bytesDone / watch.Elapsed.TotalSeconds, 0))
@@ -853,7 +836,7 @@ Public Module ModIotaSync
             Dim message = $"服务器 {plan.InstanceName} 有新版本 {plan.ReleaseId}。" & vbCrLf &
                           summary & vbCrLf &
                           $"需要下载 {FormatIotaSize(plan.PendingBytes)}。" & vbCrLf &
-                          "同步前会自动创建恢复点，玩家自行添加的文件不会被删除。"
+                          "玩家自行添加的文件不会被删除。"
             If plan.Conflicts.Count > 0 Then
                 message &= vbCrLf & vbCrLf & "检测到本地冲突，本次会保留本地版本，可稍后前往 设置 → 同步 处理。"
             End If
@@ -871,7 +854,7 @@ Public Module ModIotaSync
             IotaLaunchStage = Nothing
             '取消后顺手刷新同步页，别让它停在半路的状态
             Try
-                ModIotaUI.IotaRefreshAll()
+                RunInUi(Sub() ModIotaUI.IotaRefreshAll())
             Catch
             End Try
             Throw
@@ -885,106 +868,6 @@ Public Module ModIotaSync
         End Try
     End Sub
 
-    Private Function PrepareRestoreEntry(plan As IotaSyncPlan) As String
-        Dim backupRoot = IO.Path.Combine(plan.InstancePath, ".iota-backup", Date.Now.ToString("yyyyMMdd-HHmmss-fff")) & "\"
-        IO.Directory.CreateDirectory(backupRoot)
-        Dim info As New JObject From {
-            {"createdAt", Date.Now.ToString("yyyy-MM-dd HH:mm:ss")},
-            {"instance", plan.InstanceName},
-            {"fromRelease", ""},
-            {"toRelease", plan.ReleaseId},
-            {"entries", New JArray()}}
-        IO.File.WriteAllText(backupRoot & "restore.json", info.ToString(Newtonsoft.Json.Formatting.Indented), Encoding.UTF8)
-        Return backupRoot
-    End Function
-
-    Private Sub AddRestoreEntry(backupRoot As String, relative As String, action As String)
-        Try
-            Dim path = backupRoot & "restore.json"
-            If Not IO.File.Exists(path) Then Return
-            Dim info = JObject.Parse(IO.File.ReadAllText(path, Encoding.UTF8))
-            Dim entries = TryCast(info("entries"), JArray)
-            If entries Is Nothing Then
-                entries = New JArray()
-                info("entries") = entries
-            End If
-            entries.Add(New JObject From {{"path", relative.Replace("\"c, "/"c)}, {"action", action}})
-            IO.File.WriteAllText(path, info.ToString(Newtonsoft.Json.Formatting.Indented), Encoding.UTF8)
-        Catch ex As Exception
-            Logger.Warn(ex, "写入恢复点记录失败")
-        End Try
-    End Sub
-
-    Public Function LoadBackupPoints(instancePath As String) As List(Of IotaBackupPoint)
-        Dim result As New List(Of IotaBackupPoint)
-        If String.IsNullOrWhiteSpace(instancePath) Then Return result
-        Dim root = IO.Path.Combine(instancePath, ".iota-backup")
-        If Not IO.Directory.Exists(root) Then Return result
-        For Each dirPath In IO.Directory.EnumerateDirectories(root)
-            Dim metaPath = IO.Path.Combine(dirPath, "restore.json")
-            If Not IO.File.Exists(metaPath) Then Continue For
-            Try
-                Dim info = JObject.Parse(IO.File.ReadAllText(metaPath, Encoding.UTF8))
-                Dim entries = TryCast(info("entries"), JArray)
-                result.Add(New IotaBackupPoint With {
-                    .Directory = dirPath,
-                    .CreatedAt = If(info("createdAt")?.ToString(), IO.Path.GetFileName(dirPath)),
-                    .FromRelease = If(info("fromRelease")?.ToString(), ""),
-                    .ToRelease = If(info("toRelease")?.ToString(), ""),
-                    .EntryCount = If(entries Is Nothing, 0, entries.Count)})
-            Catch ex As Exception
-                Logger.Warn(ex, "跳过损坏的 Iota 恢复点：" & dirPath)
-            End Try
-        Next
-        Return result.OrderByDescending(Function(x) x.CreatedAt).ToList()
-    End Function
-
-    Public Sub RestoreBackupPoint(point As IotaBackupPoint)
-        If point Is Nothing Then Throw New Exception("恢复点不存在")
-        Dim metaPath = IO.Path.Combine(point.Directory, "restore.json")
-        Dim info = JObject.Parse(IO.File.ReadAllText(metaPath, Encoding.UTF8))
-        Dim entries = DirectCast(info("entries"), JArray)
-        Dim root = NormalizeInstanceRoot(point.Directory)
-        For Each entry In entries.OfType(Of JObject)()
-            Dim relative = entry("path").ToString()
-            Dim action = entry("action").ToString()
-            Dim target = SafeTargetPath(root, relative)
-            Select Case action
-                Case "restore"
-                    Dim sourceFile = IO.Path.Combine(point.Directory, relative.Replace("/"c, "\"c))
-                    If Not IO.File.Exists(sourceFile) Then Throw New Exception("恢复点缺少文件：" & relative)
-                    IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(target))
-                    IO.File.Copy(sourceFile, target, True)
-                Case "delete"
-                    If IO.File.Exists(target) Then IO.File.Delete(target)
-            End Select
-        Next
-        '恢复后丢弃状态，下次同步会重新比对
-        Dim statePath = IO.Path.Combine(root, ".iota-sync-state.json")
-        If IO.File.Exists(statePath) Then IO.File.Delete(statePath)
-        AppendHistory(Nothing, "已恢复", entries.Count, GetDirectorySize(point.Directory),
-                      "已恢复到 " & point.CreatedAt & " 的同步前状态")
-        Hint("已恢复到同步前状态。", HintType.Green)
-    End Sub
-
-    Private Function GetDirectorySize(path As String) As Long
-        Try
-            Dim size As Long = 0
-            For Each file In IO.Directory.EnumerateFiles(path, "*", IO.SearchOption.AllDirectories)
-                size += New IO.FileInfo(file).Length
-            Next
-            Return size
-        Catch ex As Exception
-            Return 0
-        End Try
-    End Function
-
-    Private Function NormalizeInstanceRoot(backupDir As String) As String
-        Dim dirPath = backupDir.TrimEnd("\"c) & "\"
-        Dim index = dirPath.IndexOf("\.iota-backup\", StringComparison.OrdinalIgnoreCase)
-        If index < 0 Then Throw New Exception("无法识别恢复点所属的实例目录")
-        Return dirPath.Substring(0, index).TrimEnd("\"c) & "\"
-    End Function
 
 #End Region
 
@@ -1337,14 +1220,6 @@ Public Module ModIotaSync
         End If
         Return targetFull
     End Function
-
-    Private Sub BackupFile(file As String, root As String, backupRoot As String, action As String)
-        Dim relative = file.Substring(root.Length).Replace("\"c, "/"c)
-        Dim target = backupRoot & relative.Replace("/"c, "\"c)
-        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(target))
-        IO.File.Copy(file, target, True)
-        AddRestoreEntry(backupRoot, relative, action)
-    End Sub
 
     Private Function FileMatches(file As String, expected As String) As Boolean
         Return IO.File.Exists(file) AndAlso String.Equals(Sha256(file), expected, StringComparison.OrdinalIgnoreCase)

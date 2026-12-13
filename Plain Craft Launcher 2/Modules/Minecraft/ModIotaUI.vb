@@ -222,7 +222,7 @@ Public Module ModIotaUI
         End If
         Dim message = $"即将处理 {IotaPlan.Pending.Count + IotaPlan.DeletedFiles.Count} 个文件，" &
                       $"下载 {FormatIotaSize(IotaPlan.PendingBytes)}。" & vbCrLf &
-                      "同步前会自动创建恢复点，玩家自行添加的文件不会被删除。"
+                      "玩家自行添加的文件不会被删除，同步只按服务器清单增删改。"
         If MyMsgBox(message, "确认同步", "确认同步", "取消") <> 1 Then Return
         IotaStartSync()
     End Sub
@@ -232,11 +232,14 @@ Public Module ModIotaUI
     ''' </summary>
     Public Sub IotaSetBusy(Busy As Boolean)
         IotaSyncRunning = Busy
-        If FrmIotaPlan IsNot Nothing Then
-            FrmIotaPlan.BtnSync.IsEnabled = Not Busy
-            FrmIotaPlan.BtnScan.IsEnabled = Not Busy
-            FrmIotaPlan.BtnCancel.IsEnabled = Busy
-        End If
+        If FrmIotaPlan Is Nothing Then Return
+        '可能从同步线程调用，界面操作必须回到 UI 线程
+        RunInUi(Sub()
+                    If FrmIotaPlan Is Nothing Then Return
+                    FrmIotaPlan.BtnSync.IsEnabled = Not Busy
+                    FrmIotaPlan.BtnScan.IsEnabled = Not Busy
+                    FrmIotaPlan.BtnCancel.IsEnabled = Busy
+                End Sub)
     End Sub
 
     Public Sub IotaStartSync()

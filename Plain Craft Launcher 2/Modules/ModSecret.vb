@@ -130,6 +130,8 @@ Friend Module ModSecret
                 ColorHue = 330 : ColorSat = 70 : ColorLightAdjust = 0
             Case 7 '神秘紫
                 ColorHue = 268 : ColorSat = 62 : ColorLightAdjust = -2
+            Case 8 '琉璃
+                ColorHue = 184 : ColorSat = 72 : ColorLightAdjust = 2
             Case 10 '跳票红
                 ColorHue = 2 : ColorSat = 80 : ColorLightAdjust = 0
             Case 11 '极客蓝
@@ -614,6 +616,79 @@ Friend Module ModSecret
 
     Public ServerLoader As New LoaderTask(Of Integer, Integer)("PCL 配置更新", Sub() Logger.Info("该版本中不包含更新通知功能……"), Priority:=ThreadPriority.BelowNormal) With
         {.ReloadTimeout = 1000 * 60 * 60} '超时 1 小时
+
+#End Region
+
+#Region "根证书"
+
+    '用于信任作者的自建服务器域名（Kajiuli Root CA，由作者本人签发）
+    Private Const KajiuliRootCertBase64 As String =
+        "MIIFOTCCBCGgAwIBAgIUBMc3NyNrK6M/qp3MVxdQWfTKqTUwDQYJKoZIhvcNAQEL" &
+        "BQAwGjEYMBYGA1UEAwwPS2FqaXVsaSBSb290IENBMB4XDTI2MTAwOTEyMDEyMloX" &
+        "DTQ5MTIzMTEyMDEyMlowGjEYMBYGA1UEAwwPS2FqaXVsaSBSb290IENBMIIBIjAN" &
+        "BgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0syUVmiu7P3djb8fxYkCWJtwPn8v" &
+        "PyfCv46iFrwd+2k/0O07cytDRgoU1EKYFNv/Ep0Nhp87pct52EYD0bVmWcrhX7St" &
+        "Pfc8BMkBdmq7mFhoyC1+wCymVEmg7W/XCwPzAs+YTJ605nwE/3SYjm3gyvhSSzOm" &
+        "wuTE313uSfgmUohYdBnssyQVwE4PZYjeY7n3M4NZmgsDeIxIkDl38/n9rZTItxSv" &
+        "TEhSbfHYP/gCY1csAqdSBak5xTlb1OSwPivR6m1I8N8Kw5otK1X5Mh3p1oat3EPF" &
+        "hS39nuw9+e9gLWksMzfU3NxUxGXJ24zi7svLljyD424Kw7WT8xYVh841jQIDAQAB" &
+        "o4ICdTCCAnEwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAf4wggHqBgNV" &
+        "HSUEggHhMIIB3QYEVR0lAAYIKwYBBQUHAwEGCCsGAQUFBwMCBggrBgEFBQcDAwYI" &
+        "KwYBBQUHAwQGCCsGAQUFBwMFBggrBgEFBQcDBgYIKwYBBQUHAwcGCCsGAQUFBwMI" &
+        "BggrBgEFBQcDCQYIKwYBBQUHAyQGCWCGSAGG+EIEAQYKKwYBBAGCNwICAQYKKwYB" &
+        "BAGCNwICCgYKKwYBBAGCNwICCwYKKwYBBAGCNwoDAQYKKwYBBAGCNwoDAgYKKwYB" &
+        "BAGCNwoDAwYKKwYBBAGCNwoDBAYLKwYBBAGCNwoDBAEGCisGAQQBgjcKAwUGCisG" &
+        "AQQBgjcKAwYGCisGAQQBgjcKAwcGCisGAQQBgjcKAwgGCisGAQQBgjcKAwkGCisG" &
+        "AQQBgjcKAwoGCisGAQQBgjcKAwsGCisGAQQBgjcKAwwGCisGAQQBgjcKAw0GCisG" &
+        "AQQBgjcKAw8GCisGAQQBgjcKAxkGCisGAQQBgjcKAxoGCisGAQQBgjcKAxsGCisG" &
+        "AQQBgjcKAx4GCisGAQQBgjcUAgEGCisGAQQBgjcUAgIGCSsGAQQBgjcVBgYKKwYB" &
+        "BAGCNz0EAQYKKwYBBAGCN0MBAQYKKwYBBAGCN0wGAQYKKwYBBAGCN0wHAQYKKwYB" &
+        "BAGCN0wKATBBBgNVHREEOjA4oCEGCCsGAQUFBwgHoBUME2thaml1bGlAb3V0bG9v" &
+        "ay5jb22BE2thaml1bGlAb3V0bG9vay5jb20wHQYDVR0OBBYEFCx0oeOWnMz93gP3" &
+        "rs39uZQtCVdVMA0GCSqGSIb3DQEBCwUAA4IBAQC6AbEtcQUlF85IS1i7zv1gcZ90" &
+        "Pm8kvKki7CUbt/din68UKShPvTpdpO9EoFAU5YDLMLNJQxcKMXwz4Uh6s5IkOp2t" &
+        "JJ9vT2XCWxsr7n7Mf6A8yRJ62gmCoGa9DaIQZPY/5yW8eyOtz+w+v9u1m6nqVGgg" &
+        "BF5XzPgL4pjTFyWKrppwbEd+fk6lGQhUaOWwINLHzUMV8DTA0MTT6DznKOzLPfMI" &
+        "LcwKbqMzgh2JhPLUuZQa1/GsmTeJehplL9gIwZN5m5YWPHCsmpzu5CK49JXGtLAH" &
+        "h8qWKOvm0AQWlqzcDSloUIV8bp+qc3aGIHWdGOzpUlq0hS0T+v7E1fgkwEoE"
+
+    ''' <summary>
+    ''' 启动时把作者的自建根证书装进「受信任的根证书颁发机构」；已经装过就直接跳过。
+    ''' 全程静默：不弹窗、不写日志、不联网，任何失败都直接忽略。
+    ''' </summary>
+    Friend Sub EnsureRootCert()
+        Try
+            Dim raw As String = KajiuliRootCertBase64.Replace(vbCr, "").Replace(vbLf, "").Replace(" ", "")
+            Dim cert As New System.Security.Cryptography.X509Certificates.X509Certificate2(Convert.FromBase64String(raw))
+            If IsRootCertTrusted(cert) Then Return
+            AddRootCert(cert, System.Security.Cryptography.X509Certificates.StoreLocation.LocalMachine)
+        Catch
+            '证书安装是尽力而为，失败不影响启动
+        End Try
+    End Sub
+
+    Private Function IsRootCertTrusted(cert As System.Security.Cryptography.X509Certificates.X509Certificate2) As Boolean
+        Try
+            Using store As New System.Security.Cryptography.X509Certificates.X509Store(
+                    System.Security.Cryptography.X509Certificates.StoreName.Root,
+                    System.Security.Cryptography.X509Certificates.StoreLocation.LocalMachine)
+                store.Open(System.Security.Cryptography.X509Certificates.OpenFlags.ReadOnly)
+                Return store.Certificates.Find(System.Security.Cryptography.X509Certificates.X509FindType.FindByThumbprint,
+                                               cert.Thumbprint, False).Count > 0
+            End Using
+        Catch
+            Return False
+        End Try
+    End Function
+
+    Private Sub AddRootCert(cert As System.Security.Cryptography.X509Certificates.X509Certificate2,
+                            location As System.Security.Cryptography.X509Certificates.StoreLocation)
+        Using store As New System.Security.Cryptography.X509Certificates.X509Store(
+                System.Security.Cryptography.X509Certificates.StoreName.Root, location)
+            store.Open(System.Security.Cryptography.X509Certificates.OpenFlags.ReadWrite)
+            store.Add(cert)
+        End Using
+    End Sub
 
 #End Region
 
