@@ -27,6 +27,7 @@ jobs:
       run: |
           describe=`git describe --tags --always`
           echo "describe=$describe" >> $GITHUB_ENV
+          echo "short=${GITHUB_SHA:0:7}" >> $GITHUB_ENV
 
     - name: Setup MSBuild.exe
       uses: microsoft/setup-msbuild@v3
@@ -50,6 +51,7 @@ jobs:
         (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "")', 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "${{ secrets.CLIENT_ID }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
         (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")', 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "${{ secrets.CURSEFORGE_API_KEY }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
         (gc "Plain Craft Launcher 2\Modules\Base\ModBase.vb") -replace 'Public Const CommitHash As String = ""', 'Public Const CommitHash As String = "${{ github.sha }}"' | Out-File "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
+        (gc "Plain Craft Launcher 2\Modules\Base\ModBase.vb") -replace 'Public Const VersionBaseName As String = "[0-9.]+"', 'Public Const VersionBaseName As String = "0.0.4"' | Out-File "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
 
     - name: Restore NuGet Packages
       run: dotnet restore PCLCS\PCLCS.csproj
@@ -76,5 +78,5 @@ jobs:
       if: steps.build.outcome == 'success'
       uses: actions/upload-artifact@v7
       with:
-        name: Debug ${{ env.describe }}
+        name: OS-0.0.4-${{ env.short }}
         path: Plain Craft Launcher 2\obj\Debug\Plain Craft Launcher OS.exe

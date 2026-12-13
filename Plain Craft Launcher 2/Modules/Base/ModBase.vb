@@ -14,8 +14,13 @@ Public Module ModBase
     Public Const VersionCode As Integer = 1001 '快照版
 #End If
 
-    '版本信息
-    Public Const VersionDisplay As String = BuildTypeDisplay & " " & VersionBaseName
+    '版本信息：短哈希由 CI 写入 CommitHash，本地编译时为空就不显示
+    Public ReadOnly Property VersionDisplay As String
+        Get
+            Dim Hash7 As String = If(CommitHash.Length >= 7, CommitHash.Substring(0, 7), CommitHash)
+            Return BuildTypeDisplay & " " & VersionBaseName & If(Hash7 = "", "", "-" & Hash7)
+        End Get
+    End Property
     ''' <summary>
     ''' 把 Release 标签清洗成纯版本号，支持 OS-0.0.2、v0.0.2、0.0.2-beta 等写法。
     ''' </summary>
