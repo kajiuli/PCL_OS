@@ -38,6 +38,8 @@ Public Class Settings
         New Setting("SystemSystemUpdate", 0),
         New Setting("SystemAnnouncementSeen", "", Source:=Sources.Registry),
         New Setting("SystemUpdateLogShown", "", Source:=Sources.Registry),
+        New Setting("UiGlassPrevTransparent", -1), '切换玻璃主题前的不透明度
+        New Setting("UiGlassPrevBlur", -1), '切换玻璃主题前的背景模糊
         New Setting("SecretAfdianToken", "", Source:=Sources.Registry, Encrypted:=True), '爱发电 OAuth2 访问令牌
         New Setting("SecretAfdianUnlocked", False, Source:=Sources.Registry, Encrypted:=True), '爱发电赞助解锁标记
         New Setting("SecretGithubToken", "", Source:=Sources.Registry, Encrypted:=True), 'GitHub Device Flow 令牌

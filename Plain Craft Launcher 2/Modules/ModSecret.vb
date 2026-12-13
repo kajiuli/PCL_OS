@@ -118,20 +118,39 @@ Friend Module ModSecret
         ApplyGlassPreset(Value)
     End Sub
 
-    ''' <summary>玻璃系主题配套的透明度与模糊（不透明度 0~600 对应窗口 0.4~1.0）。</summary>
+    ''' <summary>
+    ''' 玻璃系主题配套的透明度与模糊（不透明度 0~600 对应窗口 0.4~1.0）。
+    ''' 切进玻璃系时记下原来的值，切出去时还原，避免"只换了颜色、透明度还留在玻璃档"。
+    ''' </summary>
     Private Sub ApplyGlassPreset(Id As Integer)
         Try
-            Select Case Id
-                Case 24 '玻璃
-                    Settings.Set("UiLauncherTransparent", 150)
-                    Settings.Set("UiBackgroundBlur", 20)
-                Case 25 '磨砂玻璃
-                    Settings.Set("UiLauncherTransparent", 80)
-                    Settings.Set("UiBackgroundBlur", 40)
-                Case 26 '液态玻璃
-                    Settings.Set("UiLauncherTransparent", 120)
-                    Settings.Set("UiBackgroundBlur", 30)
-            End Select
+            Dim IsGlass As Boolean = Id = 24 OrElse Id = 25 OrElse Id = 26
+            Dim SavedOpacity As Integer = Settings.Get(Of Integer)("UiGlassPrevTransparent")
+            Dim SavedBlur As Integer = Settings.Get(Of Integer)("UiGlassPrevBlur")
+            If IsGlass Then
+                '第一次进入玻璃系时记录用户原本的观感设置
+                If SavedOpacity < 0 Then
+                    Settings.Set("UiGlassPrevTransparent", Settings.Get(Of Integer)("UiLauncherTransparent"))
+                    Settings.Set("UiGlassPrevBlur", Settings.Get(Of Integer)("UiBackgroundBlur"))
+                End If
+                Select Case Id
+                    Case 24 '玻璃
+                        Settings.Set("UiLauncherTransparent", 150)
+                        Settings.Set("UiBackgroundBlur", 20)
+                    Case 25 '磨砂玻璃
+                        Settings.Set("UiLauncherTransparent", 80)
+                        Settings.Set("UiBackgroundBlur", 40)
+                    Case 26 '液态玻璃
+                        Settings.Set("UiLauncherTransparent", 110)
+                        Settings.Set("UiBackgroundBlur", 30)
+                End Select
+            ElseIf SavedOpacity >= 0 Then
+                '离开玻璃系，把原来的观感设置还回去
+                Settings.Set("UiLauncherTransparent", SavedOpacity)
+                If SavedBlur >= 0 Then Settings.Set("UiBackgroundBlur", SavedBlur)
+                Settings.Set("UiGlassPrevTransparent", -1)
+                Settings.Set("UiGlassPrevBlur", -1)
+            End If
         Catch ex As Exception
             Logger.Warn(ex, "应用玻璃主题配套设置失败")
         End Try
@@ -179,11 +198,11 @@ Friend Module ModSecret
             Case 23 '葡萄紫
                 ColorHue = 292 : ColorSat = 55 : ColorLightAdjust = -2
             Case 24 '玻璃
-                ColorHue = 200 : ColorSat = 12 : ColorLightAdjust = 7
+                ColorHue = 205 : ColorSat = 10 : ColorLightAdjust = 6
             Case 25 '磨砂玻璃
-                ColorHue = 208 : ColorSat = 8 : ColorLightAdjust = 4
+                ColorHue = 212 : ColorSat = 6 : ColorLightAdjust = 3
             Case 26 '液态玻璃
-                ColorHue = 196 : ColorSat = 42 : ColorLightAdjust = -2
+                ColorHue = 190 : ColorSat = 26 : ColorLightAdjust = 5
             Case 27 '土豪金
                 ColorHue = 45 : ColorSat = 80 : ColorLightAdjust = -3
             Case 10 '跳票红
