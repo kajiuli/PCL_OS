@@ -19,17 +19,17 @@
         ElseIf ModAfdian.DevPlanId <> "" Then
             PanLauncherAccount.Visibility = Visibility.Visible
             LabLauncherAccount.Text = "当前身份：开发者模拟档位"
-        ElseIf ModAfdian.GithubDeveloper Then
+        ElseIf ModGithub.GithubDeveloper Then
             PanLauncherAccount.Visibility = Visibility.Visible
             LabLauncherAccount.Text = "当前身份：GitHub 开发者验证"
         Else
             PanLauncherAccount.Visibility = Visibility.Collapsed
         End If
         '「模拟档位」只给开发者看
-        BtnLauncherDevPlan.Visibility = If(ModAfdian.GithubDeveloper, Visibility.Visible, Visibility.Collapsed)
+        BtnLauncherDevPlan.Visibility = If(ModGithub.GithubDeveloper, Visibility.Visible, Visibility.Collapsed)
         '活跃橙：开发者身份直接可用
-        RadioLauncherTheme9.IsEnabled = ModAfdian.GithubDeveloper
-        RadioLauncherTheme9.ToolTip = If(ModAfdian.GithubDeveloper,
+        RadioLauncherTheme9.IsEnabled = ModGithub.GithubDeveloper
+        RadioLauncherTheme9.ToolTip = If(ModGithub.GithubDeveloper,
                                           "开发者验证已通过，可以直接选",
                                           "开发者专属，通过「我是开发者」登录后解锁")
         '赞助主题按档位逐个放行
@@ -64,7 +64,7 @@
             Settings.Set("UiLauncherTheme", 0)
         End If
         '活跃橙只看开发者身份，赞助掉了也别留着
-        If CurrentTheme = 9 AndAlso Not ModAfdian.GithubDeveloper Then
+        If CurrentTheme = 9 AndAlso Not ModGithub.GithubDeveloper Then
             Settings.Set("UiLauncherTheme", 0)
         End If
         If ThemeDontClick <> 0 Then
@@ -417,7 +417,7 @@ Refresh:
                     "确定退出吗？", "退出登录", "退出", "算了") <> 1 Then Return
         ModAfdian.AfdianSignOut()
         ModAfdian.DevPlanClear()
-        GithubSignOut()
+        ModGithub.GithubSignOut()
         FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI)
     End Sub
 

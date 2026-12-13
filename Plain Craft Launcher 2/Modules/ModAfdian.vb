@@ -51,7 +51,7 @@ Friend Module ModAfdian
     ''' <summary>开发者模拟的档位（只能由开发者身份设置，不是真实赞助）。</summary>
     Friend ReadOnly Property DevPlanId As String
         Get
-            If Not GithubDeveloper Then Return ""
+            If Not ModGithub.GithubDeveloper Then Return ""
             Return Settings.Get(Of String)("SecretDevPlanId")
         End Get
     End Property
@@ -70,7 +70,7 @@ Friend Module ModAfdian
 
     ''' <summary>开发者选一个档位来模拟，用来测试不同档位解锁不同主题。</summary>
     Friend Sub DevPlanInteractive()
-        If Not GithubDeveloper Then
+        If Not ModGithub.GithubDeveloper Then
             Hint("先点「我是开发者」完成 GitHub 验证", HintType.Red)
             Return
         End If
@@ -125,7 +125,7 @@ Friend Module ModAfdian
     ''' <summary>主题颜色是否可用：爱发电解锁，或者通过 GitHub 验证为仓库开发者。</summary>
     Friend ReadOnly Property ThemeUnlocked As Boolean
         Get
-            Return DonationUnlocked OrElse GithubDeveloper
+            Return DonationUnlocked OrElse ModGithub.GithubDeveloper
         End Get
     End Property
 
