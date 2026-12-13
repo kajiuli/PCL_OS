@@ -37,6 +37,7 @@ Public Class Settings
         New Setting("SystemSystemCache", "", Source:=Sources.Registry),
         New Setting("SystemSystemUpdate", 0),
         New Setting("SystemAnnouncementSeen", "", Source:=Sources.Registry),
+        New Setting("SystemUpdateLogShown", "", Source:=Sources.Registry),
         New Setting("SystemSystemActivity", 0),
         New Setting("SystemSystemTelemetry", True, Source:=Sources.Registry),
         New Setting("CacheDrops", "", Source:=Sources.Registry),

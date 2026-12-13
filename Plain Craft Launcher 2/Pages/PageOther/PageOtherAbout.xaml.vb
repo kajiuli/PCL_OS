@@ -18,6 +18,12 @@
 
     End Sub
 
+    '赞助者条目：昵称与头像地址
+    Private Class SponsorItem
+        Public Name As String = ""
+        Public Avatar As String = ""
+    End Class
+
     '爱发电创作者 ID（PCL OS 的赞助页）
     Private Const AfdianUserId As String = "e413149630dc11ef811a5254001e7c00"
 
@@ -31,24 +37,66 @@
                 If root("ec") Is Nothing OrElse root("ec").ToString() <> "200" Then Return
                 Dim list = TryCast(root("data")("list"), Newtonsoft.Json.Linq.JArray)
                 If list Is Nothing OrElse list.Count = 0 Then Return
-                Dim names As New System.Collections.Generic.List(Of String)
+                Dim sponsors As New System.Collections.Generic.List(Of SponsorItem)
                 For Each item In list
                     '接口返回格式：{"user_id":..,"name":..,"avatar":..}，部分旧格式嵌套在 user 下
                     Dim nameNode = item("name")
                     If nameNode Is Nothing Then nameNode = item("user")("name")
-                    If nameNode IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(nameNode.ToString()) Then names.Add(nameNode.ToString())
+                    If nameNode Is Nothing OrElse String.IsNullOrWhiteSpace(nameNode.ToString()) Then Continue For
+                    Dim avatarNode = item("avatar")
+                    If avatarNode Is Nothing Then avatarNode = item("user")("avatar")
+                    sponsors.Add(New SponsorItem With {.Name = nameNode.ToString(), .Avatar = If(avatarNode Is Nothing, "", avatarNode.ToString())})
                 Next
-                If names.Count = 0 Then Return
+                If sponsors.Count = 0 Then Return
                 RunInUi(Sub()
-                            LabSponsorTip.Text = $"感谢以下 {names.Count} 位赞助者对 PCL OS 的支持！"
+                            LabSponsorTip.Text = $"感谢以下 {sponsors.Count} 位赞助者对 PCL OS 的支持！"
                             PanSponsorNames.Children.Clear()
-                            For Each sponsorName In names
+                            For Each sponsor In sponsors
                                 Dim tag As New Border With {
                                     .Margin = New Thickness(0, 0, 7, 7),
-                                    .Padding = New Thickness(9, 3, 9, 3),
+                                    .Padding = New Thickness(6, 2, 10, 2),
                                     .CornerRadius = New CornerRadius(9)}
                                 tag.SetResourceReference(Border.BackgroundProperty, "ColorBrush7")
-                                tag.Child = New TextBlock With {.Text = sponsorName, .FontSize = 12}
+                                Dim row As New StackPanel With {.Orientation = Orientation.Horizontal}
+                                '头像：圆形裁切，加载失败时留空不影响昵称
+                                Dim avatarBorder As New Border With {
+                                    .Width = 18, .Height = 18,
+                                    .CornerRadius = New CornerRadius(9),
+                                    .Margin = New Thickness(0, 0, 6, 0),
+                                    .VerticalAlignment = VerticalAlignment.Center,
+                                    .ClipToBounds = True}
+                                If sponsor.Avatar = "" Then
+                                    '没有头像时用一个淡色圆点占位，保持对齐
+                                    avatarBorder.Background = New SolidColorBrush(Color.FromArgb(28, 0, 0, 0))
+                                Else
+                                    Try
+                                        '按显示尺寸解码，省内存；异步下载，不卡界面
+                                        Dim source As New BitmapImage With {
+                                            .DecodePixelWidth = 18,
+                                            .CreateOptions = BitmapCreateOptions.DelayCreation}
+                                        source.BeginInit()
+                                        source.UriSource = New Uri(sponsor.Avatar, UriKind.Absolute)
+                                        source.EndInit()
+                                        Dim avatarImage As New Image With {
+                                            .Width = 18, .Height = 18,
+                                            .Stretch = Stretch.UniformToFill,
+                                            .Source = source}
+                                        '下载失败就换成淡色占位，不至于留个空白
+                                        AddHandler source.DownloadFailed,
+                                            Sub()
+                                                avatarBorder.Child = Nothing
+                                                avatarBorder.Background = New SolidColorBrush(Color.FromArgb(28, 0, 0, 0))
+                                            End Sub
+                                        avatarBorder.Child = avatarImage
+                                    Catch
+                                        '头像地址不合法时只显示名字
+                                        avatarBorder.Background = New SolidColorBrush(Color.FromArgb(28, 0, 0, 0))
+                                    End Try
+                                End If
+                                row.Children.Add(avatarBorder)
+                                row.Children.Add(New TextBlock With {.Text = sponsor.Name, .FontSize = 12,
+                                                                     .VerticalAlignment = VerticalAlignment.Center})
+                                tag.Child = row
                                 PanSponsorNames.Children.Add(tag)
                             Next
                         End Sub)

@@ -251,9 +251,22 @@ Friend Module ModSecret
         Public Body As String = ""
         Public Url As String = ""
         Public UpdatedAt As String = ""
+        '标记为 Latest 的 Release：强制更新
+        Public IsLatest As Boolean
+        '标记为 Pre-release 的 Release：测试版，只提示不强制
         Public IsPre As Boolean
         Public HasVersion As Boolean
         Public Version As Version
+        'Release 附件（直链下载用）
+        Public Assets As New List(Of ReleaseAsset)
+    End Class
+
+    Private Class ReleaseAsset
+        Public Name As String = ""
+        Public Url As String = ""
+        Public Size As Long
+        'GitHub 提供的摘要，形如 sha256:xxxx；旧仓库可能为空
+        Public Digest As String = ""
     End Class
 
     Private Function FetchReleases() As List(Of ReleaseInfo)
@@ -269,6 +282,19 @@ Friend Module ModSecret
                 .Url = If(item("html_url")?.ToString(), ""),
                 .UpdatedAt = If(item("updated_at")?.ToString(), ""),
                 .IsPre = item("prerelease") IsNot Nothing AndAlso CBool(item("prerelease"))}
+            '附件直链（浏览器下载地址），用于直接下载更新包
+            Dim assets = item("assets")
+            If assets IsNot Nothing Then
+                For Each asset In assets.OfType(Of JObject)()
+                    Dim assetUrl As String = If(asset("browser_download_url")?.ToString(), "")
+                    If assetUrl = "" Then Continue For
+                    info.Assets.Add(New ReleaseAsset With {
+                        .Name = If(asset("name")?.ToString(), ""),
+                        .Url = assetUrl,
+                        .Size = If(asset("size") Is Nothing, 0L, CLng(asset("size"))),
+                        .Digest = If(asset("digest")?.ToString(), "")})
+                Next
+            End If
             '只认 OS-x.y.z 标签，其它（旧标签、OS-announcement 等）一律不参与版本比较
             Dim isVersionTag As Boolean = info.Tag.Trim().StartsWith("os-", StringComparison.OrdinalIgnoreCase)
             Dim pure As String = CleanVersionTag(info.Tag)
@@ -295,6 +321,8 @@ Friend Module ModSecret
 
     Private Sub CheckUpdateAndAnnouncement(ShowWhenNewest As Boolean)
         Dim releases = FetchReleases()
+        '刚更新完首次启动时，先弹出这个版本的更新内容
+        ShowCurrentVersionLog(releases)
         '更新提示
         If Settings.Get(Of Integer)("SystemSystemUpdate") <> 3 Then
             Dim latest = LatestVersionRelease(releases)
@@ -302,6 +330,39 @@ Friend Module ModSecret
         End If
         '公告
         ShowAnnouncementResult(AnnouncementRelease(releases))
+    End Sub
+
+    ''' <summary>
+    ''' 用户更新到新版本后，首次启动时把该版本的更新内容弹出来；只弹一次。
+    ''' </summary>
+    Private Sub ShowCurrentVersionLog(releases As List(Of ReleaseInfo))
+        Try
+            Dim shownTag As String = Settings.Get(Of String)("SystemUpdateLogShown")
+            If String.Equals(shownTag, VersionBaseName, StringComparison.OrdinalIgnoreCase) Then Return
+            '全新安装（以前没有记录过）不弹，只记下当前版本
+            If Not Settings.HasSaved("SystemUpdateLogShown") OrElse shownTag.Trim() = "" Then
+                Settings.Set("SystemUpdateLogShown", VersionBaseName)
+                Return
+            End If
+            Dim currentVersion As Version = Nothing
+            If Not Version.TryParse(VersionBaseName, currentVersion) Then Return
+            '只有版本变高才弹（不管是自动更新、直链更新还是自己手动替换 exe）；降级只记录不打扰
+            Dim shownVersion As Version = Nothing
+            If Version.TryParse(shownTag.Trim(), shownVersion) AndAlso currentVersion <= shownVersion Then
+                Settings.Set("SystemUpdateLogShown", VersionBaseName)
+                Return
+            End If
+            Dim target = releases.FirstOrDefault(Function(x) x.HasVersion AndAlso x.Version = currentVersion)
+            If target Is Nothing Then Return '对应版本的 Release 还没发布，下次启动再试
+            Settings.Set("SystemUpdateLogShown", VersionBaseName)
+            Dim body As String = If(target.Body, "").Trim()
+            If body = "" Then Return
+            If body.Length > 2000 Then body = body.Substring(0, 2000) & "…"
+            Dim title As String = $"已更新到 {VersionBaseName}"
+            RunInUi(Sub() MyMsgBox(body, title, "我知道了"))
+        Catch ex As Exception
+            Logger.Warn(ex, "显示本次更新内容失败")
+        End Try
     End Sub
 
     ''' <summary>
@@ -318,20 +379,44 @@ Friend Module ModSecret
         RunInUi(Sub()
                     Dim current As Version = Version.Parse(VersionBaseName)
                     If result.Version > current Then
+                        Dim hasAsset As Boolean = PickUpdateAsset(result) IsNot Nothing
+                        Dim actionText As String = If(hasAsset, "立即更新", "前往下载")
                         If result.IsPre Then
-                            '预发布版：不强制，同一个版本只提醒一次
+                            'Pre-release：测试版，不强制，同一个版本只提醒一次
                             If result.Tag = LastPreNotifiedTag Then Return
                             LastPreNotifiedTag = result.Tag
-                            If MyMsgBox($"发现预发布版 {result.Tag}（当前 {VersionBaseName}），可以尝鲜，也可以等正式版发布。{UpdateLogText(result)}{vbCrLf}是否前往 GitHub 下载？",
-                                        "发现预发布版", "前往下载", "稍后") = 1 Then OpenWebsite(result.Url)
+                            If MyMsgBox($"发现测试版 {result.Tag}（当前 {VersionBaseName}），可以尝鲜，也可以等正式版发布。{UpdateLogText(result)}{vbCrLf}是否现在更新？",
+                                        "发现测试版", actionText, "稍后") = 1 Then
+                                If hasAsset Then
+                                    StartUpdateInstall(result)
+                                Else
+                                    OpenWebsite(result.Url)
+                                End If
+                            End If
+                        ElseIf Not result.IsLatest Then
+                            'None：普通发布，可以更新但不强制，同一个版本只提醒一次
+                            If result.Tag = LastPreNotifiedTag Then Return
+                            LastPreNotifiedTag = result.Tag
+                            If MyMsgBox($"发现新版本 {result.Tag}（当前 {VersionBaseName}），本次更新不强制，可以继续使用当前版本。{UpdateLogText(result)}{vbCrLf}是否现在更新？",
+                                        "发现新版本", actionText, "稍后") = 1 Then
+                                If hasAsset Then
+                                    StartUpdateInstall(result)
+                                Else
+                                    OpenWebsite(result.Url)
+                                End If
+                            End If
                         Else
-                            '正式版：强制更新，只提示一次
+                            'Latest：强制更新，只提示一次
                             If UpdateRequired Then Return
                             UpdateRequired = True
                             UpdateRequiredUrl = result.Url
                             MyMsgBox($"PCL OS 已发布正式版 {result.Tag}，当前版本 {VersionBaseName} 需要更新后才能启动游戏。{UpdateLogText(result)}",
-                                     "必须更新", "前往下载")
-                            OpenWebsite(result.Url)
+                                     "必须更新", actionText)
+                            If hasAsset Then
+                                StartUpdateInstall(result)
+                            Else
+                                OpenWebsite(result.Url)
+                            End If
                         End If
                     ElseIf ShowWhenNewest Then
                         MyMsgBox($"当前已是最新版本（{VersionBaseName}）。", "检查更新", "我知道了")
@@ -356,10 +441,157 @@ Friend Module ModSecret
                 End Sub)
     End Sub
 
+    ''' <summary>已下载好的更新包，等待关闭启动器后替换。</summary>
+    Private UpdateNewExePath As String = ""
     Friend IsUpdateWaitingRestart As Boolean = False
-    Public Sub UpdateRestart(TriggerRestartAndByEnd As Boolean)
+    ''' <summary>更新包下载是否正在进行，避免重复点击。</summary>
+    Private IsUpdateDownloading As Boolean = False
+
+    ''' <summary>当前运行的启动器 exe 路径。</summary>
+    Private Function CurrentExePath() As String
+        Try
+            Return Process.GetCurrentProcess().MainModule.FileName
+        Catch ex As Exception
+            Return IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Plain Craft Launcher OS.exe")
+        End Try
+    End Function
+
+    ''' <summary>从 Release 附件里挑出可执行文件，优先 .exe。</summary>
+    Private Function PickUpdateAsset(info As ReleaseInfo) As ReleaseAsset
+        If info Is Nothing OrElse info.Assets Is Nothing Then Return Nothing
+        Return info.Assets.FirstOrDefault(Function(a) a.Name.ToLowerInvariant().EndsWith(".exe"))
+    End Function
+
+    ''' <summary>
+    ''' 直接用附件的直链下载新版本，下载完成后询问是否立刻重启替换。
+    ''' </summary>
+    Friend Sub StartUpdateInstall(info As ReleaseInfo)
+        If info Is Nothing Then Return
+        If IsUpdateDownloading Then
+            MyMsgBox("更新包正在下载，请稍候。", "更新", "我知道了")
+            Return
+        End If
+        Dim asset As ReleaseAsset = PickUpdateAsset(info)
+        If asset Is Nothing Then
+            If MyMsgBox("这个版本没有上传可执行文件，将打开下载页面。", "更新", "打开页面", "取消") = 1 Then OpenWebsite(info.Url)
+            Return
+        End If
+        IsUpdateDownloading = True
+        RunInThread(Sub()
+                        Try
+                            Dim target As String = PathTemp & "Update\" & IO.Path.GetFileName(asset.Name)
+                            DirectoryUtils.Create(PathUtils.RemoveLastPart(target))
+                            If IO.File.Exists(target) Then IO.File.Delete(target)
+                            Logger.Info($"开始下载启动器更新：{asset.Url}")
+                            Dim task As New LoaderDownload("下载启动器更新", {New NetFile({asset.Url}, target)})
+                            task.Start()
+                            Do While task.State = LoadState.Loading OrElse task.State = LoadState.Waiting
+                                Thread.Sleep(150)
+                            Loop
+                            If task.State <> LoadState.Finished OrElse Not IO.File.Exists(target) Then
+                                Throw New Exception(If(task.Error?.Message, "更新包下载未完成"))
+                            End If
+                            '校验下载结果，防止半截文件或第三方镜像篡改
+                            Dim actualSize As Long = New IO.FileInfo(target).Length
+                            If asset.Size > 0 AndAlso actualSize <> asset.Size Then
+                                IO.File.Delete(target)
+                                Throw New Exception($"更新包大小不一致（应为 {asset.Size} 字节，实际 {actualSize} 字节），请重试")
+                            End If
+                            '再确认它确实是个 Windows 可执行文件（MZ 头）
+                            Dim isExe As Boolean
+                            Using fs As New IO.FileStream(target, IO.FileMode.Open, IO.FileAccess.Read)
+                                isExe = fs.ReadByte() = &H4D AndAlso fs.ReadByte() = &H5A
+                            End Using
+                            If Not isExe Then
+                                IO.File.Delete(target)
+                                Throw New Exception("下载到的文件不是有效的启动器程序，已删除，请重试")
+                            End If
+                            Dim expectedHash As String = asset.Digest.Trim()
+                            If expectedHash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) Then
+                                expectedHash = expectedHash.Substring(7).Trim()
+                            End If
+                            If expectedHash <> "" Then
+                                Dim actualHash As String = Sha256(target)
+                                If Not String.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase) Then
+                                    IO.File.Delete(target)
+                                    Logger.Error($"更新包 SHA256 校验失败：应为 {expectedHash}，实际 {actualHash}")
+                                    Throw New Exception("更新包校验失败（SHA256 与服务器公布值不一致），已删除，请重试")
+                                End If
+                                Logger.Info($"更新包校验通过：{actualHash}")
+                            Else
+                                Logger.Warn("该 Release 附件没有提供 SHA256 摘要，仅校验了文件大小")
+                            End If
+                            UpdateNewExePath = target
+                            IsUpdateWaitingRestart = True
+                            IsUpdateDownloading = False
+                            RunInUi(Sub()
+                                        If MyMsgBox($"新版本 {info.Tag} 已下载完成。{vbCrLf}现在会关闭启动器，替换为新版本后自动重新启动。",
+                                                    "更新已就绪", "立即重启更新", "稍后") = 1 Then
+                                            FrmMain.EndProgram(False)
+                                        End If
+                                    End Sub)
+                        Catch ex As Exception
+                            Logger.Error(ex, "下载启动器更新失败")
+                            IsUpdateDownloading = False
+                            RunInUi(Sub()
+                                        If MyMsgBox("下载更新失败：" & ex.Message, "更新失败", "打开下载页面", "取消", IsWarn:=True) = 1 Then OpenWebsite(info.Url)
+                                    End Sub)
+                        End Try
+                    End Sub)
     End Sub
+
+    ''' <summary>
+    ''' 退出前执行：写一个等待本进程结束后替换 exe 并重新启动的脚本。
+    ''' </summary>
+    Public Sub UpdateRestart(TriggerRestartAndByEnd As Boolean)
+        Try
+            Dim oldExe As String = CurrentExePath()
+            If UpdateNewExePath = "" OrElse Not IO.File.Exists(UpdateNewExePath) Then Return
+            Dim scriptPath As String = PathTemp & "Update\apply.cmd"
+            DirectoryUtils.Create(PathUtils.RemoveLastPart(scriptPath))
+            Dim pid As String = Process.GetCurrentProcess().Id.ToString()
+            Dim lines As New List(Of String) From {
+                "@echo off",
+                "chcp 936 >nul",
+                ":WaitExit",
+                $"tasklist /FI ""PID eq {pid}"" 2>nul | find ""{pid}"" >nul",
+                "if not errorlevel 1 (",
+                "    ping -n 2 127.0.0.1 >nul",
+                "    goto WaitExit",
+                ")",
+                "set Count=0",
+                ":CopyFile",
+                $"copy /y ""{UpdateNewExePath}"" ""{oldExe}"" >nul 2>&1",
+                "if not errorlevel 1 goto Copied",
+                "set /a Count+=1",
+                "if %Count% geq 30 goto GiveUp",
+                "ping -n 2 127.0.0.1 >nul",
+                "goto CopyFile",
+                ":Copied",
+                $"start """" ""{oldExe}""",
+                $"del /f /q ""{UpdateNewExePath}"" >nul 2>&1",
+                "exit",
+                ":GiveUp",
+                $"start """" ""{oldExe}""",
+                "exit"}
+            IO.File.WriteAllText(scriptPath, String.Join(vbCrLf, lines), System.Text.Encoding.Default)
+            Logger.Info($"启动更新脚本：{scriptPath}")
+            Process.Start(New ProcessStartInfo("cmd.exe", $"/c ""{scriptPath}""") With {
+                .CreateNoWindow = True, .UseShellExecute = False, .WindowStyle = ProcessWindowStyle.Hidden})
+        Catch ex As Exception
+            Logger.Error(ex, "启动更新脚本失败")
+        End Try
+    End Sub
+
+    ''' <summary>保留给外部调用的替换入口（本版本的替换由 UpdateRestart 的脚本完成）。</summary>
     Public Sub UpdateReplace(ProcessId As Integer, OldFileName As String, NewFileName As String, TriggerRestart As Boolean)
+        If Not TriggerRestart Then Return
+        Try
+            IO.File.Copy(NewFileName, OldFileName, True)
+            Process.Start(OldFileName)
+        Catch ex As Exception
+            Logger.Error(ex, "替换启动器文件失败")
+        End Try
     End Sub
 
     ''' <summary>

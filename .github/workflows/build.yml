@@ -1,13 +1,6 @@
 name: Build Release
+# 只有手动触发才会运行：Actions → Build Release → Run workflow
 on:
-  push:
-    paths:
-      - 'Plain Craft Launcher 2/**'
-      - '.github/workflows/**'
-  pull_request:
-    paths:
-      - 'Plain Craft Launcher 2/**'
-      - '.github/workflows/**'
   workflow_dispatch:
 
 jobs:

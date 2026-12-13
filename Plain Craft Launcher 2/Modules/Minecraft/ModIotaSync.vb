@@ -689,6 +689,11 @@ Public Module ModIotaSync
         Return LastFailed
     End Function
 
+    ''' <summary>
+    ''' 启动阶段同步时把「正在做什么、做到多少」汇报给启动界面，为 Nothing 时不汇报。
+    ''' </summary>
+    Friend IotaLaunchStage As Action(Of String, Double) = Nothing
+
     Private Sub ReportSyncProgress(current As Integer, total As Integer, file As String,
                                    bytesDone As Long, bytesTotal As Long, speed As Double)
         Try
@@ -697,6 +702,16 @@ Public Module ModIotaSync
                 .BytesDone = bytesDone, .BytesTotal = bytesTotal, .Speed = speed})
         Catch ex As Exception
             Logger.Warn(ex, "汇报 Iota 同步进度失败")
+        End Try
+        '启动界面的阶段文案与进度
+        Try
+            If IotaLaunchStage IsNot Nothing AndAlso total > 0 AndAlso current > 0 Then
+                Dim ratio As Double = Math.Min(1.0, current / total)
+                Dim text As String = $"同步文件 {current}/{total}（{ratio * 100:0}%）"
+                IotaLaunchStage(text, 0.3 + 0.65 * ratio)
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "汇报启动同步进度失败")
         End Try
     End Sub
 
@@ -773,10 +788,24 @@ Public Module ModIotaSync
     End Function
 
     ''' <summary>启动时自动同步，由 ModLaunch 的加载任务调用。</summary>
-    Public Sub SyncBeforeLaunch()
+    Public Sub SyncBeforeLaunch(Optional Loader As LoaderTask(Of Integer, Integer) = Nothing)
+        Dim stage As Action(Of String, Double) =
+            Sub(text As String, progress As Double)
+                If Loader Is Nothing Then Return
+                Try
+                    If text <> "" Then Loader.Name = "PCL OS 同步：" & text
+                    If progress >= 0 Then Loader.Progress = progress
+                Catch ex As Exception
+                    Logger.Warn(ex, "更新启动同步阶段失败")
+                End Try
+            End Sub
         Try
+            stage("检查同步源", 0.02)
             Dim sources = LoadSources()
-            If sources.Count = 0 Then Return
+            If sources.Count = 0 Then
+                stage("没有配置同步源，跳过", 1)
+                Return
+            End If
             Dim selectedPath = If(McInstanceSelected Is Nothing, "", If(McInstanceSelected.PathVersion, ""))
             Dim target As JObject = Nothing
             Dim targetIndex As Integer = -1
@@ -801,13 +830,18 @@ Public Module ModIotaSync
                     targetIndex = i
                 End If
             Next
-            If target Is Nothing Then Return
+            If target Is Nothing Then
+                stage("当前版本没有对应的同步源，跳过", 1)
+                Return
+            End If
+            stage("对比服务器文件清单", 0.2)
             Dim plan = BuildSyncPlan(target, targetIndex)
             For Each item In plan.Conflicts
                 item.UseServer = False '启动流程不覆盖玩家改动，留给同步页处理
             Next
             If Not plan.HasChange Then
                 UpdateSourceRuntime(target, "已是最新", plan.ReleaseId, False)
+                stage("已是最新，无需同步", 1)
                 Return
             End If
             Dim summary = SyncPlanSummary(plan)
@@ -818,11 +852,20 @@ Public Module ModIotaSync
             If plan.Conflicts.Count > 0 Then
                 message &= vbCrLf & vbCrLf & "检测到本地冲突，本次会保留本地版本，可稍后前往 设置 → 同步 处理。"
             End If
+            stage("等待确认是否更新", 0.28)
             If MyMsgBox(message, "PCL OS 同步", "立即更新", "取消启动") <> 1 Then Throw New OperationCanceledException()
-            ExecuteSync(plan, False)
+            stage("准备同步", 0.3)
+            IotaLaunchStage = stage
+            Try
+                ExecuteSync(plan, False)
+            Finally
+                IotaLaunchStage = Nothing
+            End Try
+            stage("同步完成", 1)
         Catch ex As OperationCanceledException
             Throw
         Catch ex As Exception
+            IotaLaunchStage = Nothing
             Logger.Error(ex, "启动前同步失败")
             If MyMsgBox("启动前同步失败：" & ex.Message & vbCrLf & "是否仍要继续启动？", "同步失败",
                         "继续启动", "取消启动", IsWarn:=True) <> 1 Then
