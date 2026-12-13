@@ -132,6 +132,32 @@ Friend Module ModSecret
                 ColorHue = 268 : ColorSat = 62 : ColorLightAdjust = -2
             Case 8 '琉璃
                 ColorHue = 184 : ColorSat = 72 : ColorLightAdjust = 2
+            Case 15 '深海蓝
+                ColorHue = 220 : ColorSat = 65 : ColorLightAdjust = -6
+            Case 16 '晚霞橙
+                ColorHue = 24 : ColorSat = 85 : ColorLightAdjust = 0
+            Case 17 '樱花粉
+                ColorHue = 340 : ColorSat = 60 : ColorLightAdjust = 3
+            Case 18 '苔藓绿
+                ColorHue = 138 : ColorSat = 42 : ColorLightAdjust = -2
+            Case 19 '沙丘金
+                ColorHue = 45 : ColorSat = 38 : ColorLightAdjust = -5
+            Case 20 '雾蓝灰
+                ColorHue = 205 : ColorSat = 20 : ColorLightAdjust = -3
+            Case 21 '蜜桃橘
+                ColorHue = 12 : ColorSat = 76 : ColorLightAdjust = 4
+            Case 22 '薄荷青
+                ColorHue = 152 : ColorSat = 52 : ColorLightAdjust = 3
+            Case 23 '葡萄紫
+                ColorHue = 292 : ColorSat = 55 : ColorLightAdjust = -2
+            Case 24 '玻璃
+                ColorHue = 200 : ColorSat = 12 : ColorLightAdjust = 7
+            Case 25 '磨砂玻璃
+                ColorHue = 208 : ColorSat = 8 : ColorLightAdjust = 4
+            Case 26 '液态玻璃
+                ColorHue = 196 : ColorSat = 42 : ColorLightAdjust = -2
+            Case 27 '土豪金
+                ColorHue = 45 : ColorSat = 80 : ColorLightAdjust = -3
             Case 10 '跳票红
                 ColorHue = 2 : ColorSat = 80 : ColorLightAdjust = 0
             Case 11 '极客蓝

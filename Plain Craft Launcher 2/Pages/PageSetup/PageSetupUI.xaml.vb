@@ -11,10 +11,17 @@
         '爱发电赞助解锁后，隐藏主题可以直接选
         If ModAfdian.ThemeUnlocked Then
             For Each ThemeButton In {RadioLauncherTheme6, RadioLauncherTheme7, RadioLauncherTheme10,
-                                     RadioLauncherTheme11, RadioLauncherTheme12, RadioLauncherTheme13, RadioLauncherTheme14}
+                                     RadioLauncherTheme11, RadioLauncherTheme12, RadioLauncherTheme13, RadioLauncherTheme14,
+                                     RadioLauncherTheme25, RadioLauncherTheme26, RadioLauncherTheme27}
                 ThemeButton.IsEnabled = True
                 ThemeButton.ToolTip = "爱发电赞助已解锁"
             Next
+        Else
+            '解锁失效时，把仍在使用的赞助专属主题回落到默认主题
+            Dim CurrentTheme As Integer = Settings.Get(Of Integer)("UiLauncherTheme")
+            If CurrentTheme = 25 OrElse CurrentTheme = 26 OrElse CurrentTheme = 27 Then
+                Settings.Set("UiLauncherTheme", 0)
+            End If
         End If
         If ThemeDontClick <> 0 Then
             Dim NewText As String = Nothing
