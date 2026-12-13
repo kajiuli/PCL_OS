@@ -10,7 +10,7 @@
         End If
         '当前能解锁哪些赞助主题：真实赞助全开，开发者只开自己模拟的那个档位
         Dim UnlockedThemes As New List(Of Integer)
-        If ModAfdian.DonationUnlocked Then UnlockedThemes.AddRange({25, 26, 27, 28})
+        If ModAfdian.DonationUnlocked Then UnlockedThemes.AddRange(New Integer() {25, 26, 27, 28})
         UnlockedThemes.AddRange(ModAfdian.DevPlanThemes)
         '身份提示与退出登录入口，方便重新走一遍验证流程
         If ModAfdian.DonationUnlocked Then

@@ -1,6 +1,12 @@
 name: Build Debug
-# 只有手动触发才会运行：Actions → Build Debug → Run workflow
+# 推送到 main 自动构建调试包；也可以手动 Actions → Build Debug → Run workflow
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Plain Craft Launcher 2/**'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 jobs:

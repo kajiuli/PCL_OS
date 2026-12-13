@@ -1,17 +1,11 @@
-name: Build Debug
-# 推送到 main 只构建调试包，用来自己试功能；正式发布包走 Actions → Build Release Pre-release 手动触发
+name: Build Release
+# 只手动触发：Actions → Build Release → Run workflow；推送 main 不会构建发布包
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'Plain Craft Launcher 2/**'
-      - '.github/workflows/**'
   workflow_dispatch:
 
 jobs:
   release:
-    name: Debug
+    name: Release
     runs-on: windows-latest
 
     steps:
@@ -58,7 +52,7 @@ jobs:
       id: build
       continue-on-error: true
       run: |
-        msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -p:Configuration=Debug *> build.log
+        msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -p:Configuration=Release *> build.log
         Get-Content build.log -Tail 40
 
     - name: Report Build Errors
@@ -76,5 +70,5 @@ jobs:
       if: steps.build.outcome == 'success'
       uses: actions/upload-artifact@v7
       with:
-        name: Debug ${{ env.describe }}
-        path: Plain Craft Launcher 2\obj\Debug\Plain Craft Launcher OS.exe
+        name: Release ${{ env.describe }}
+        path: Plain Craft Launcher 2\obj\Release\Plain Craft Launcher OS.exe

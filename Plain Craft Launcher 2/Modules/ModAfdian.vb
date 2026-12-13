@@ -43,9 +43,9 @@ Friend Module ModAfdian
 
     ''' <summary>三个档位。改档位与主题的对应关系只改这里。</summary>
     Friend ReadOnly AfdianPlans As AfdianPlan() = {
-        New AfdianPlan("2dba9af276d011f1b1935254001e7c00", "15 元/月订阅", {25, 26}),
-        New AfdianPlan("f1bf65c22aae11f187a552540025c377", "PCL OS 商品（15 元）", {25, 26, 27}),
-        New AfdianPlan("45cb030e29ee11f1beb35254001e7c00", "秋仪金 皮肤", {28})
+        New AfdianPlan("2dba9af276d011f1b1935254001e7c00", "15 元/月订阅", New Integer() {25, 26}),
+        New AfdianPlan("f1bf65c22aae11f187a552540025c377", "PCL OS 商品（15 元）", New Integer() {25, 26, 27}),
+        New AfdianPlan("45cb030e29ee11f1beb35254001e7c00", "秋仪金 皮肤", New Integer() {28})
     }
 
     ''' <summary>开发者模拟的档位（只能由开发者身份设置，不是真实赞助）。</summary>
@@ -61,7 +61,7 @@ Friend Module ModAfdian
         Get
             Dim CurrentId As String = DevPlanId
             If CurrentId = "" Then Return New Integer() {}
-            For Each Plan In AfdianPlans
+            For Each Plan As AfdianPlan In AfdianPlans
                 If Plan.PlanId = CurrentId Then Return Plan.Themes
             Next
             Return New Integer() {}
@@ -75,7 +75,7 @@ Friend Module ModAfdian
             Return
         End If
         Dim Choices As New List(Of IMyRadio)
-        For Each Plan In AfdianPlans
+        For Each Plan As AfdianPlan In AfdianPlans
             Choices.Add(New MyRadioBox With {
                 .Text = Plan.DisplayName & "（解锁 " & ThemesText(Plan.Themes) & "）",
                 .Checked = (Plan.PlanId = DevPlanId)
@@ -94,11 +94,16 @@ Friend Module ModAfdian
         Dim Names As New List(Of String)
         For Each Value As Integer In Themes
             Select Case Value
-                Case 25 : Names.Add("磨砂玻璃")
-                Case 26 : Names.Add("液态玻璃")
-                Case 27 : Names.Add("土豪金")
-                Case 28 : Names.Add("秋仪金")
-                Case Else : Names.Add("主题" & Value)
+                Case 25
+                    Names.Add("磨砂玻璃")
+                Case 26
+                    Names.Add("液态玻璃")
+                Case 27
+                    Names.Add("土豪金")
+                Case 28
+                    Names.Add("秋仪金")
+                Case Else
+                    Names.Add("主题" & Value)
             End Select
         Next
         Return String.Join("、", Names)
