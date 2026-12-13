@@ -44,6 +44,7 @@ Public Class Settings
         New Setting("SecretAfdianUnlocked", False, Source:=Sources.Registry, Encrypted:=True), '爱发电赞助解锁标记
         New Setting("SecretGithubToken", "", Source:=Sources.Registry, Encrypted:=True), 'GitHub Device Flow 令牌
         New Setting("SecretGithubDeveloper", False, Source:=Sources.Registry, Encrypted:=True), 'GitHub 开发者标记
+        New Setting("SecretDevPlanId", "", Source:=Sources.Registry, Encrypted:=True), '开发者模拟的赞助档位
         New Setting("SystemSystemActivity", 0),
         New Setting("SystemSystemTelemetry", True, Source:=Sources.Registry),
         New Setting("CacheDrops", "", Source:=Sources.Registry),

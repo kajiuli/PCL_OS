@@ -8,11 +8,43 @@
         If BuildType = BuildTypes.Release Then
             PanLauncherHide.Visibility = If(ModAfdian.ThemeUnlocked, Visibility.Collapsed, Visibility.Visible)
         End If
-        '爱发电赞助解锁后，隐藏主题可以直接选
+        '当前能解锁哪些赞助主题：真实赞助全开，开发者只开自己模拟的那个档位
+        Dim UnlockedThemes As New List(Of Integer)
+        If ModAfdian.DonationUnlocked Then UnlockedThemes.AddRange({25, 26, 27, 28})
+        UnlockedThemes.AddRange(ModAfdian.DevPlanThemes)
+        '身份提示与退出登录入口，方便重新走一遍验证流程
+        If ModAfdian.DonationUnlocked Then
+            PanLauncherAccount.Visibility = Visibility.Visible
+            LabLauncherAccount.Text = "当前身份：爱发电赞助已解锁"
+        ElseIf ModAfdian.DevPlanId <> "" Then
+            PanLauncherAccount.Visibility = Visibility.Visible
+            LabLauncherAccount.Text = "当前身份：开发者模拟档位"
+        ElseIf ModAfdian.GithubDeveloper Then
+            PanLauncherAccount.Visibility = Visibility.Visible
+            LabLauncherAccount.Text = "当前身份：GitHub 开发者验证"
+        Else
+            PanLauncherAccount.Visibility = Visibility.Collapsed
+        End If
+        '「模拟档位」只给开发者看
+        BtnLauncherDevPlan.Visibility = If(ModAfdian.GithubDeveloper, Visibility.Visible, Visibility.Collapsed)
+        '活跃橙：开发者身份直接可用
+        RadioLauncherTheme9.IsEnabled = ModAfdian.GithubDeveloper
+        RadioLauncherTheme9.ToolTip = If(ModAfdian.GithubDeveloper,
+                                          "开发者验证已通过，可以直接选",
+                                          "开发者专属，通过「我是开发者」登录后解锁")
+        '赞助主题按档位逐个放行
+        RadioLauncherTheme25.IsEnabled = UnlockedThemes.Contains(25)
+        RadioLauncherTheme25.ToolTip = If(RadioLauncherTheme25.IsEnabled, "已解锁，可以直接选", "赞助专属，赞助后解锁：雾面玻璃，配合背景模糊")
+        RadioLauncherTheme26.IsEnabled = UnlockedThemes.Contains(26)
+        RadioLauncherTheme26.ToolTip = If(RadioLauncherTheme26.IsEnabled, "已解锁，可以直接选", "赞助专属，赞助后解锁：带一点水色的通透")
+        RadioLauncherTheme27.IsEnabled = UnlockedThemes.Contains(27)
+        RadioLauncherTheme27.ToolTip = If(RadioLauncherTheme27.IsEnabled, "已解锁，可以直接选", "赞助专属，赞助后解锁：厚实的金色")
+        RadioLauncherTheme28.IsEnabled = UnlockedThemes.Contains(28)
+        RadioLauncherTheme28.ToolTip = If(RadioLauncherTheme28.IsEnabled, "已解锁，可以直接选", "赞助专属，购买「秋仪金」皮肤后解锁：秋天的金黄")
+        '真实赞助解锁后，隐藏主题也可以直接选
         If ModAfdian.ThemeUnlocked Then
             For Each ThemeButton In {RadioLauncherTheme6, RadioLauncherTheme7, RadioLauncherTheme10,
-                                     RadioLauncherTheme11, RadioLauncherTheme12, RadioLauncherTheme13, RadioLauncherTheme14,
-                                     RadioLauncherTheme25, RadioLauncherTheme26, RadioLauncherTheme27}
+                                     RadioLauncherTheme11, RadioLauncherTheme12, RadioLauncherTheme13, RadioLauncherTheme14}
                 ThemeButton.IsEnabled = True
                 ThemeButton.ToolTip = "爱发电赞助已解锁"
             Next
@@ -20,11 +52,20 @@
             LabLauncherTheme11Click.Visibility = Visibility.Collapsed
             RadioLauncherTheme11.ToolTip = "右键打开解密游戏入口"
         Else
-            '解锁失效时，把仍在使用的赞助专属主题回落到默认主题
-            Dim CurrentTheme As Integer = Settings.Get(Of Integer)("UiLauncherTheme")
-            If CurrentTheme = 25 OrElse CurrentTheme = 26 OrElse CurrentTheme = 27 Then
-                Settings.Set("UiLauncherTheme", 0)
-            End If
+            For Each ThemeButton In {RadioLauncherTheme6, RadioLauncherTheme7, RadioLauncherTheme10,
+                                     RadioLauncherTheme11, RadioLauncherTheme12, RadioLauncherTheme13, RadioLauncherTheme14}
+                ThemeButton.IsEnabled = False
+            Next
+            LabLauncherTheme11Click.Visibility = Visibility.Visible
+        End If
+        '解锁失效时，把仍在用的赞助专属主题回落到默认主题
+        Dim CurrentTheme As Integer = Settings.Get(Of Integer)("UiLauncherTheme")
+        If (CurrentTheme >= 25 AndAlso CurrentTheme <= 28) AndAlso Not UnlockedThemes.Contains(CurrentTheme) Then
+            Settings.Set("UiLauncherTheme", 0)
+        End If
+        '活跃橙只看开发者身份，赞助掉了也别留着
+        If CurrentTheme = 9 AndAlso Not ModAfdian.GithubDeveloper Then
+            Settings.Set("UiLauncherTheme", 0)
         End If
         If ThemeDontClick <> 0 Then
             Dim NewText As String = Nothing
@@ -363,6 +404,21 @@ Refresh:
 
     Private Sub BtnLauncherHideAfdian_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherHideAfdian.Click
         AfdianUnlockInteractive()
+    End Sub
+
+    '开发者模拟档位：选哪个档位就只解锁哪个档位的主题
+    Private Sub BtnLauncherDevPlan_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherDevPlan.Click
+        ModAfdian.DevPlanInteractive()
+    End Sub
+
+    '退出登录：清掉爱发电身份和 GitHub 开发者标记，重新进一遍设置页刷新界面
+    Private Sub BtnLauncherSignOut_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherSignOut.Click
+        If MyMsgBox("退出后需要重新验证身份，主题解锁会暂时失效（已选中的赞助主题会回落到默认主题）。" & vbCrLf &
+                    "确定退出吗？", "退出登录", "退出", "算了") <> 1 Then Return
+        ModAfdian.AfdianSignOut()
+        ModAfdian.DevPlanClear()
+        GithubSignOut()
+        FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI)
     End Sub
 
     '主题

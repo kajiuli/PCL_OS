@@ -20,12 +20,94 @@ Friend Module ModAfdian
         "https://pcl.57016298.xyz",
         "https://pcl.kajiuli.cn"
     }
-    ''' <summary>上一次跑通的域名，下次优先用它，省一次超时。</summary>
-    Private AfdianCheckHostCached As String
     ''' <summary>赞助主页。</summary>
     Friend Const AfdianSponsorUrl As String = "https://afdian.com/a/kajiuli"
     ''' <summary>解锁档位的下单链接。</summary>
     Friend Const AfdianRequiredItemUrl As String = "https://afdian.com/item/981173ea2aad11f18e4052540025c377"
+
+#End Region
+
+#Region "档位"
+
+    ''' <summary>一个赞助档位：对应爱发电方案/商品 ID，以及它能解锁哪些主题（UiLauncherTheme 的值）。</summary>
+    Friend Class AfdianPlan
+        Friend PlanId As String
+        Friend DisplayName As String
+        Friend Themes As Integer()
+        Friend Sub New(id As String, name As String, themes As Integer())
+            PlanId = id
+            DisplayName = name
+            Themes = themes
+        End Sub
+    End Class
+
+    ''' <summary>三个档位。改档位与主题的对应关系只改这里。</summary>
+    Friend ReadOnly AfdianPlans As AfdianPlan() = {
+        New AfdianPlan("2dba9af276d011f1b1935254001e7c00", "15 元/月订阅", {25, 26}),
+        New AfdianPlan("f1bf65c22aae11f187a552540025c377", "PCL OS 商品（15 元）", {25, 26, 27}),
+        New AfdianPlan("45cb030e29ee11f1beb35254001e7c00", "秋仪金 皮肤", {28})
+    }
+
+    ''' <summary>开发者模拟的档位（只能由开发者身份设置，不是真实赞助）。</summary>
+    Friend ReadOnly Property DevPlanId As String
+        Get
+            If Not GithubDeveloper Then Return ""
+            Return Settings.Get(Of String)("SecretDevPlanId")
+        End Get
+    End Property
+
+    ''' <summary>开发者模拟档位能解锁的主题列表。</summary>
+    Friend ReadOnly Property DevPlanThemes As Integer()
+        Get
+            Dim CurrentId As String = DevPlanId
+            If CurrentId = "" Then Return New Integer() {}
+            For Each Plan In AfdianPlans
+                If Plan.PlanId = CurrentId Then Return Plan.Themes
+            Next
+            Return New Integer() {}
+        End Get
+    End Property
+
+    ''' <summary>开发者选一个档位来模拟，用来测试不同档位解锁不同主题。</summary>
+    Friend Sub DevPlanInteractive()
+        If Not GithubDeveloper Then
+            Hint("先点「我是开发者」完成 GitHub 验证", HintType.Red)
+            Return
+        End If
+        Dim Choices As New List(Of IMyRadio)
+        For Each Plan In AfdianPlans
+            Choices.Add(New MyRadioBox With {
+                .Text = Plan.DisplayName & "（解锁 " & ThemesText(Plan.Themes) & "）",
+                .Checked = (Plan.PlanId = DevPlanId)
+            })
+        Next
+        Dim Selected As Integer? = MyMsgBoxSelect(Choices, "选择一个档位来模拟（仅开发者可见）", "模拟", "取消")
+        If Selected Is Nothing Then Return
+        Dim Picked As AfdianPlan = AfdianPlans(Selected.Value)
+        Settings.Set("SecretDevPlanId", Picked.PlanId)
+        Hint($"已模拟档位「{Picked.DisplayName}」，解锁：{ThemesText(Picked.Themes)}", HintType.Green)
+        RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI))
+    End Sub
+
+    ''' <summary>把主题编号翻译成名字，提示里用。</summary>
+    Private Function ThemesText(Themes As Integer()) As String
+        Dim Names As New List(Of String)
+        For Each Value As Integer In Themes
+            Select Case Value
+                Case 25 : Names.Add("磨砂玻璃")
+                Case 26 : Names.Add("液态玻璃")
+                Case 27 : Names.Add("土豪金")
+                Case 28 : Names.Add("秋仪金")
+                Case Else : Names.Add("主题" & Value)
+            End Select
+        Next
+        Return String.Join("、", Names)
+    End Function
+
+    ''' <summary>清掉开发者模拟的档位。</summary>
+    Friend Sub DevPlanClear()
+        Settings.Set("SecretDevPlanId", "")
+    End Sub
 
 #End Region
 
@@ -129,9 +211,13 @@ Friend Module ModAfdian
         Return AfdianCheckByPublicList(Key)
     End Function
 
-    ''' <summary>问自建接口：1 = 已解锁，0 = 没有，-1 = 连不上。主域名不通就换备用域名。</summary>
+    ''' <summary>
+    ''' 问自建接口：1 = 已解锁，0 = 没有，-1 = 连不上。
+    ''' 两个域名背后是同一套服务、同一份数据，所以只在「连不上」时才换备用域名：
+    ''' 只要主域名正常返回了结果（哪怕是"没查到"），就直接用这个结果，不再问第二台。
+    ''' </summary>
     Private Function AfdianCheckByServer(Key As String) As Integer
-        For Each Host As String In AfdianHostsInOrder()
+        For Each Host As String In AfdianCheckHosts
             Try
                 Dim Result As String = NetRequestByClientRetry(Host & "/api/afdian-check", HttpMethod.Post,
                                                                Content:="uid=" & Uri.EscapeDataString(Key),
@@ -139,27 +225,13 @@ Friend Module ModAfdian
                                                                RequireJson:=True)
                 Dim json As JObject = JObject.Parse(Result)
                 Dim ok = json("ok")
-                If ok IsNot Nothing AndAlso ok.Type = JTokenType.Boolean Then
-                    AfdianCheckHostCached = Host
-                    Return If(ok.Value(Of Boolean)(), 1, 0)
-                End If
+                If ok IsNot Nothing AndAlso ok.Type = JTokenType.Boolean Then Return If(ok.Value(Of Boolean)(), 1, 0)
                 Logger.Warn($"校验接口返回看不懂的内容：{Result}")
             Catch ex As Exception
-                Logger.Warn(ex, $"校验接口 {Host} 不可用")
+                Logger.Warn(ex, $"校验接口 {Host} 连不上，尝试下一个域名")
             End Try
         Next
-        AfdianCheckHostCached = Nothing
         Return -1
-    End Function
-
-    ''' <summary>域名顺序：上次通了的那台排最前，其余按默认顺序补在后面。</summary>
-    Private Function AfdianHostsInOrder() As String()
-        Dim Ordered As New List(Of String)
-        If AfdianCheckHostCached <> "" Then Ordered.Add(AfdianCheckHostCached)
-        For Each Host As String In AfdianCheckHosts
-            If Host <> AfdianCheckHostCached Then Ordered.Add(Host)
-        Next
-        Return Ordered.ToArray()
     End Function
 
     ''' <summary>翻公开赞助者名单。</summary>

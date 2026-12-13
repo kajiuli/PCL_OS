@@ -178,6 +178,10 @@ Friend Module ModSecret
                 ColorHue = 268 : ColorSat = 62 : ColorLightAdjust = -2
             Case 8 '琉璃
                 ColorHue = 184 : ColorSat = 72 : ColorLightAdjust = 2
+            Case 9 '活跃橙（开发者专属，GitHub 验证通过才可选）
+                ColorHue = 30 : ColorSat = 90 : ColorLightAdjust = 0
+            Case 28 '秋仪金（赞助专属：购买「秋仪金」皮肤商品后解锁）
+                ColorHue = 40 : ColorSat = 78 : ColorLightAdjust = -2
             Case 15 '深海蓝
                 ColorHue = 220 : ColorSat = 65 : ColorLightAdjust = -6
             Case 16 '晚霞橙

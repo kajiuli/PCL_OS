@@ -114,6 +114,10 @@
                                               Grid.Column="1" Grid.Row="5" Text="液态玻璃" x:Name="RadioLauncherTheme26" IsEnabled="False" ToolTip="赞助专属，赞助后解锁：带一点水色的通透" ToolTipService.ShowOnDisabled="True" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="27" 
                                               Grid.Column="2" Grid.Row="5" Text="土豪金" x:Name="RadioLauncherTheme27" IsEnabled="False" ToolTip="赞助专属，赞助后解锁：厚实的金色" ToolTipService.ShowOnDisabled="True" />
+                            <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="9" 
+                                              Grid.Column="3" Grid.Row="5" Text="活跃橙" x:Name="RadioLauncherTheme9" IsEnabled="False" ToolTip="开发者专属，通过「我是开发者」登录后解锁" ToolTipService.ShowOnDisabled="True" />
+                            <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="28" 
+                                              Grid.Column="4" Grid.Row="5" Text="秋仪金" x:Name="RadioLauncherTheme28" IsEnabled="False" ToolTip="赞助专属，购买「秋仪金」皮肤后解锁：秋天的金黄" ToolTipService.ShowOnDisabled="True" />
                             <Border x:Name="PanLauncherHide" Grid.RowSpan="6" Grid.ColumnSpan="6" Background="#EEF5F6F8" CornerRadius="8" Visibility="Collapsed" Margin="-4,-24,-4,0">
                                 <StackPanel Margin="14,10" VerticalAlignment="Center">
                                     <TextBlock TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"
@@ -127,6 +131,11 @@
                                 </StackPanel>
                             </Border>
                         </Grid>
+                        <StackPanel x:Name="PanLauncherAccount" Orientation="Horizontal" Margin="0,10,0,1" Visibility="Collapsed">
+                            <TextBlock x:Name="LabLauncherAccount" VerticalAlignment="Center" Text="当前身份：爱发电赞助已解锁" Opacity="0.75" />
+                            <local:MyButton x:Name="BtnLauncherDevPlan" Text="模拟档位" Height="26" Width="90" Margin="10,0,0,0" Visibility="Collapsed" Click="BtnLauncherDevPlan_Click" ToolTip="开发者专用：选一个档位，只解锁这个档位对应的主题" />
+                            <local:MyButton x:Name="BtnLauncherSignOut" Text="退出登录" Height="26" Width="90" Margin="10,0,0,0" Click="BtnLauncherSignOut_Click" />
+                        </StackPanel>
                         <local:MyCheckBox local:SettingService.Key="UiLauncherLogo" Text="打开启动器时显示 PCL 图标" Margin="-1,0,0,1" Height="22" />
                     </StackPanel>
                 </Grid>
