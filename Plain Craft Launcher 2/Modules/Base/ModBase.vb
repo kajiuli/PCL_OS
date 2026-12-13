@@ -6,11 +6,11 @@ Public Module ModBase
 #Region "声明"
 
     '下列版本信息由更新器自动修改
-    Public Const VersionBaseName As String = "0.0.3" '显示用版本名
+    Public Const VersionBaseName As String = "0.0.4" '显示用版本名
     Public Const CommitHash As String = "" 'Commit Hash，由 GitHub Workflow 自动替换
     Public Const BuildTag As String = "" '构建用途标记："" = 正式发布，test = 测试包，debug = 自用调试包（由 Workflow 替换）
 #If RELEASE Then
-    Public Const VersionCode As Integer = 1000 '正式版
+    Public Const VersionCode As Integer = 1004 '正式版
 #Else
     Public Const VersionCode As Integer = 1001 '快照版
 #End If
