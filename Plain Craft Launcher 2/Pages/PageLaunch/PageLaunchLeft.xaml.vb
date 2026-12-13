@@ -636,8 +636,15 @@ Finish:
         If BtnLaunch.Text = "启动游戏" Then
             McLaunchStart()
         ElseIf BtnLaunch.Text = "添加同步源" Then
-            '没有本地版本时，引导去同步页添加同步源
-            FrmMain.PageChange(FormMain.PageType.Iota, FormMain.PageSubType.IotaSource)
+            '没有本地版本时，直接弹添加同步源的输入框，不跳页面
+            AddSourceInteractive()
+            ModIotaUI.IotaSources = LoadSources().OfType(Of JObject)().ToList()
+            If ModIotaUI.IotaSources.Count > 0 Then ModIotaUI.IotaSelectedIndex = ModIotaUI.IotaSources.Count - 1
+            ModIotaUI.IotaPlan = Nothing
+            ModIotaUI.IotaManifest = Nothing
+            ModIotaUI.IotaRefreshAll()
+            '同步源可能顺带装了版本，重扫一次版本列表
+            McFolderListLoader.Start(IsForceRestart:=True)
         End If
     End Sub
     Private BtnLaunchState As Integer = 0

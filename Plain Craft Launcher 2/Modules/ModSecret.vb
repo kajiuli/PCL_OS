@@ -133,15 +133,14 @@ Friend Module ModSecret
                     Settings.Set("UiGlassPrevTransparent", Settings.Get(Of Integer)("UiLauncherTransparent"))
                     Settings.Set("UiGlassPrevBlur", Settings.Get(Of Integer)("UiBackgroundBlur"))
                 End If
+                '窗口本身保持不透明（否则文字一起变虚），玻璃感来自半透明卡片 + 背景模糊
+                Settings.Set("UiLauncherTransparent", 1000)
                 Select Case Id
                     Case 24 '玻璃
-                        Settings.Set("UiLauncherTransparent", 150)
                         Settings.Set("UiBackgroundBlur", 20)
                     Case 25 '磨砂玻璃
-                        Settings.Set("UiLauncherTransparent", 80)
                         Settings.Set("UiBackgroundBlur", 40)
                     Case 26 '液态玻璃
-                        Settings.Set("UiLauncherTransparent", 110)
                         Settings.Set("UiBackgroundBlur", 30)
                 End Select
             ElseIf SavedOpacity >= 0 Then
@@ -229,8 +228,29 @@ Friend Module ModSecret
             Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL2(ColorHue + Deltas(2), ColorSat, 48 + ColorLightAdjust)})
             FrmMain.PanTitle.Background = Brush
             FrmMain.PanTitle.Background.Freeze()
+            '玻璃质感：卡片与面板半透明，露出模糊后的背景图
+            Dim GlassPanel As String = ""
+            Select Case ThemeNow
+                Case 24 '玻璃
+                    GlassPanel = "#66FFFFFF"
+                    Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#8CFFFFFF"))
+                    Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#B3FFFFFF"))
+                Case 25 '磨砂玻璃
+                    GlassPanel = "#A6FFFFFF"
+                    Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#CCFFFFFF"))
+                    Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#D9FFFFFF"))
+                Case 26 '液态玻璃
+                    GlassPanel = "#59FFFFFF"
+                    Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#73FFFFFF"))
+                    Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#CCFFFFFF"))
+                Case Else
+                    Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#FCFFFFFF"))
+                    Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#ECEEF2"))
+            End Select
             '主页面背景
-            If Settings.Get(Of Boolean)("UiBackgroundColorful") Then
+            If GlassPanel <> "" Then
+                FrmMain.PanForm.Background = New SolidColorBrush(New MyColor(GlassPanel))
+            ElseIf Settings.Get(Of Boolean)("UiBackgroundColorful") Then
                 Brush = New LinearGradientBrush With {.EndPoint = New Point(0.1, 1), .StartPoint = New Point(0.9, 0)}
                 Brush.GradientStops.Add(New GradientStop With {.Offset = -0.1, .Color = New MyColor().FromHSL2(ColorHue - 15, ColorSat * 0.8, 91)})
                 Brush.GradientStops.Add(New GradientStop With {.Offset = 0.4, .Color = New MyColor().FromHSL2(ColorHue, ColorSat * 0.8, 91)})

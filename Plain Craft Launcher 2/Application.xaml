@@ -1,4 +1,4 @@
-<Application x:Class="Application"
+﻿<Application x:Class="Application"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:behaviors="clr-namespace:PCL.Controls.Behaviors"
@@ -29,6 +29,9 @@
             <SolidColorBrush x:Key="ColorBrush8">#eaf2fe</SolidColorBrush>
             <SolidColorBrush x:Key="ColorBrushBg0">#96c0f9</SolidColorBrush>
             <SolidColorBrush x:Key="ColorBrushBg1">#bee0eafd</SolidColorBrush>
+            <!-- 卡片画刷：玻璃主题下会被替换成半透明白 -->
+            <SolidColorBrush x:Key="ColorBrushCard">#fcffffff</SolidColorBrush>
+            <SolidColorBrush x:Key="ColorBrushCardBorder">#eceef2</SolidColorBrush>
             <Color x:Key="ColorObject1">#343d4a</Color>
             <Color x:Key="ColorObject2">#0b5bcb</Color>
             <Color x:Key="ColorObject3">#1370f3</Color>
