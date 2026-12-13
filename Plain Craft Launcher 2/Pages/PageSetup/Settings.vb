@@ -41,6 +41,7 @@ Public Class Settings
         New Setting("UiGlassPrevTransparent", -1), '切换玻璃主题前的不透明度
         New Setting("UiGlassPrevBlur", -1), '切换玻璃主题前的背景模糊
         New Setting("SecretAfdianOrderNo", "", Source:=Sources.Registry, Encrypted:=True), '爱发电订单号（解锁凭证）
+        New Setting("SecretAfdianPlanId", "", Source:=Sources.Registry, Encrypted:=True), '订单命中的赞助档位 ID
         New Setting("SecretAfdianUnlocked", False, Source:=Sources.Registry, Encrypted:=True), '爱发电赞助解锁标记
         New Setting("SecretGithubToken", "", Source:=Sources.Registry, Encrypted:=True), 'GitHub Device Flow 令牌
         New Setting("SecretGithubDeveloper", False, Source:=Sources.Registry, Encrypted:=True), 'GitHub 开发者标记

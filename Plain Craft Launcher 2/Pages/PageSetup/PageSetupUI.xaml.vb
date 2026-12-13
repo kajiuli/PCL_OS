@@ -10,8 +10,11 @@
         End If
         '当前能解锁哪些赞助主题：真实赞助全开，开发者身份也全开（方便自己试效果）
         Dim UnlockedThemes As New List(Of Integer)
-        If ModAfdian.DonationUnlocked OrElse ModGithub.GithubDeveloper Then
-            UnlockedThemes.AddRange(New Integer() {25, 26, 27, 28})
+        '真实赞助：按订单命中的档位给对应主题
+        If ModAfdian.DonationUnlocked Then UnlockedThemes.AddRange(ModAfdian.DonationThemes)
+        '开发者身份：全部主题直接可用，方便自己试
+        If ModGithub.GithubDeveloper Then
+            UnlockedThemes.AddRange(New Integer() {6, 7, 10, 11, 12, 13, 14, 25, 26, 27, 28})
         End If
         '开发者选了模拟档位，就按那个档位收窄，用来测「某个档位只开哪几个主题」
         If ModAfdian.DevPlanId <> "" Then
@@ -40,38 +43,41 @@
                                           "开发者专属，通过「我是开发者」登录后解锁")
         '赞助主题按档位逐个放行
         RadioLauncherTheme25.IsEnabled = UnlockedThemes.Contains(25)
-        RadioLauncherTheme25.ToolTip = If(RadioLauncherTheme25.IsEnabled, "已解锁，可以直接选", "赞助专属，赞助后解锁：雾面玻璃，配合背景模糊")
+        RadioLauncherTheme25.ToolTip = If(RadioLauncherTheme25.IsEnabled, "已解锁，可以直接选", "咖啡档 ¥21.00 解锁：雾面玻璃，配合背景模糊")
         RadioLauncherTheme26.IsEnabled = UnlockedThemes.Contains(26)
-        RadioLauncherTheme26.ToolTip = If(RadioLauncherTheme26.IsEnabled, "已解锁，可以直接选", "赞助专属，赞助后解锁：带一点水色的通透")
+        RadioLauncherTheme26.ToolTip = If(RadioLauncherTheme26.IsEnabled, "已解锁，可以直接选", "咖啡档 ¥21.00 解锁：带一点水色的通透")
         RadioLauncherTheme27.IsEnabled = UnlockedThemes.Contains(27)
-        RadioLauncherTheme27.ToolTip = If(RadioLauncherTheme27.IsEnabled, "已解锁，可以直接选", "赞助专属，赞助后解锁：厚实的金色")
+        RadioLauncherTheme27.ToolTip = If(RadioLauncherTheme27.IsEnabled, "已解锁，可以直接选", "咖啡档 ¥21.00 解锁：厚实的金色")
         RadioLauncherTheme28.IsEnabled = UnlockedThemes.Contains(28)
-        RadioLauncherTheme28.ToolTip = If(RadioLauncherTheme28.IsEnabled, "已解锁，可以直接选", "赞助专属，购买「秋仪金」皮肤后解锁：秋天的金黄")
-        '隐藏主题：可能被游戏内条件（正版登录、次数、解密）解锁，也可能因为赞助全开
+        RadioLauncherTheme28.ToolTip = If(RadioLauncherTheme28.IsEnabled, "已解锁，可以直接选", "奶茶档 ¥13.14 及以上解锁：秋天的金黄")
+        '隐藏主题：可能被游戏内条件（正版登录、次数、解密）解锁，也可能由当前档位放行
         '提示要按来源写，别把「正版」写成「爱发电」
-        Dim HiddenSpent As Boolean = ModAfdian.ThemeUnlocked
-        Dim HiddenTip As String = If(ModAfdian.DonationUnlocked, "爱发电赞助已解锁", "开发者身份已解锁")
-        RadioLauncherTheme6.IsEnabled = HiddenSpent OrElse ThemeCheckOne(6)
-        RadioLauncherTheme6.ToolTip = If(ThemeCheckOne(6), "99 次重逢的喜悦", If(HiddenSpent, HiddenTip, "99 次重逢的喜悦"))
-        RadioLauncherTheme7.IsEnabled = HiddenSpent OrElse ThemeCheckOne(7)
-        RadioLauncherTheme7.ToolTip = If(ThemeCheckOne(7), "072 101 108 112 032 068 101 118 032 048 046 052 046 052", If(HiddenSpent, HiddenTip, "072 101 108 112 032 068 101 118 032 048 046 052 046 052"))
-        RadioLauncherTheme10.IsEnabled = HiddenSpent OrElse ThemeCheckOne(10)
-        RadioLauncherTheme10.ToolTip = If(ThemeCheckOne(10), "正版登录已解锁，感谢你支持正版游戏", If(HiddenSpent, HiddenTip, "进行一次正版登录，支持正版游戏！"))
-        RadioLauncherTheme12.IsEnabled = HiddenSpent OrElse ThemeCheckOne(12)
-        RadioLauncherTheme12.ToolTip = If(ThemeCheckOne(12), "滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多", If(HiddenSpent, HiddenTip, "滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多"))
-        RadioLauncherTheme13.IsEnabled = HiddenSpent OrElse ThemeCheckOne(13)
-        RadioLauncherTheme13.ToolTip = If(ThemeCheckOne(13), "这就是传说中的欧皇了吧", If(HiddenSpent, HiddenTip, "这就是传说中的欧皇了吧"))
-        RadioLauncherTheme14.IsEnabled = HiddenSpent OrElse ThemeCheckOne(14)
-        RadioLauncherTheme14.ToolTip = If(ThemeCheckOne(14), "五个隐藏主题都解锁了", If(HiddenSpent, HiddenTip, "需要解锁五个隐藏主题"))
-        RadioLauncherTheme11.IsEnabled = HiddenSpent OrElse ThemeCheckOne(11)
-        If HiddenSpent Then
-            '极客蓝上原有一层透明的解密入口遮罩，解锁后要撤掉才能真正选中（右键仍可打开解密入口）
-            LabLauncherTheme11Click.Visibility = Visibility.Collapsed
-            RadioLauncherTheme11.ToolTip = "右键打开解密游戏入口"
-        Else
-            LabLauncherTheme11Click.Visibility = Visibility.Visible
-            RadioLauncherTheme11.ToolTip = "右键打开解密游戏入口"
-        End If
+        Dim BySpent6 As Boolean = UnlockedThemes.Contains(6)
+        Dim BySpent7 As Boolean = UnlockedThemes.Contains(7)
+        Dim BySpent10 As Boolean = UnlockedThemes.Contains(10)
+        Dim BySpent11 As Boolean = UnlockedThemes.Contains(11)
+        Dim BySpent12 As Boolean = UnlockedThemes.Contains(12)
+        Dim BySpent13 As Boolean = UnlockedThemes.Contains(13)
+        Dim BySpent14 As Boolean = UnlockedThemes.Contains(14)
+        Dim SpentTip As String = If(ModAfdian.DonationUnlocked, "爱发电赞助已解锁", "开发者身份已解锁")
+
+        RadioLauncherTheme6.IsEnabled = BySpent6 OrElse ThemeCheckOne(6)
+        RadioLauncherTheme6.ToolTip = If(ThemeCheckOne(6), "99 次重逢的喜悦", If(BySpent6, SpentTip, "99 次重逢的喜悦"))
+        RadioLauncherTheme7.IsEnabled = BySpent7 OrElse ThemeCheckOne(7)
+        RadioLauncherTheme7.ToolTip = If(ThemeCheckOne(7), "072 101 108 112 032 068 101 118 032 048 046 052 046 052", If(BySpent7, SpentTip, "072 101 108 112 032 068 101 118 032 048 046 052 046 052"))
+        RadioLauncherTheme10.IsEnabled = BySpent10 OrElse ThemeCheckOne(10)
+        RadioLauncherTheme10.ToolTip = If(ThemeCheckOne(10), "正版登录已解锁，感谢你支持正版游戏", If(BySpent10, SpentTip, "进行一次正版登录，支持正版游戏！"))
+        RadioLauncherTheme12.IsEnabled = BySpent12 OrElse ThemeCheckOne(12)
+        RadioLauncherTheme12.ToolTip = If(ThemeCheckOne(12), "滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多", If(BySpent12, SpentTip, "滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多"))
+        RadioLauncherTheme13.IsEnabled = BySpent13 OrElse ThemeCheckOne(13)
+        RadioLauncherTheme13.ToolTip = If(ThemeCheckOne(13), "这就是传说中的欧皇了吧", If(BySpent13, SpentTip, "这就是传说中的欧皇了吧"))
+        RadioLauncherTheme14.IsEnabled = BySpent14 OrElse ThemeCheckOne(14)
+        RadioLauncherTheme14.ToolTip = If(ThemeCheckOne(14), "五个隐藏主题都解锁了", If(BySpent14, SpentTip, "需要解锁五个隐藏主题"))
+        RadioLauncherTheme11.IsEnabled = BySpent11 OrElse ThemeCheckOne(11)
+        RadioLauncherTheme11.ToolTip = "右键打开解密游戏入口"
+        '极客蓝上原有一层透明的解密入口遮罩，放行后要撤掉才能真正选中（右键仍可打开解密入口）
+        LabLauncherTheme11Click.Visibility = If(BySpent11, Visibility.Collapsed, Visibility.Visible)
+
         '解锁失效时，把仍在用的赞助专属主题回落到默认主题
         Dim CurrentTheme As Integer = Settings.Get(Of Integer)("UiLauncherTheme")
         If (CurrentTheme >= 25 AndAlso CurrentTheme <= 28) AndAlso Not UnlockedThemes.Contains(CurrentTheme) Then

@@ -40,9 +40,14 @@ Friend Module ModAfdian
 
     ''' <summary>三个档位。改档位与主题的对应关系只改这里。</summary>
     Friend ReadOnly AfdianPlans As AfdianPlan() = {
-        New AfdianPlan("2dba9af276d011f1b1935254001e7c00", "15 元/月订阅", New Integer() {25, 26}),
-        New AfdianPlan("f1bf65c22aae11f187a552540025c377", "PCL OS 商品（15 元）", New Integer() {25, 26, 27}),
-        New AfdianPlan("45cb030e29ee11f1beb35254001e7c00", "秋仪金 皮肤", New Integer() {28})
+        '尝鲜档：只给下一个版本，之后不再更新，也不解锁主题
+        New AfdianPlan("981173ea2aad11f18e4052540025c377", "尝鲜档 ¥5.20（只给下一个版本）", New Integer() {}),
+        '奶茶档：持续更新 + 普通隐藏主题 + 秋仪金皮肤
+        New AfdianPlan("45cb030e29ee11f1beb35254001e7c00", "奶茶档 ¥13.14（持续更新 + 普通隐藏主题 + 秋仪金）",
+                       New Integer() {6, 7, 10, 11, 12, 13, 14, 28}),
+        '咖啡档：永久，全部内容
+        New AfdianPlan("f1bf65c22aae11f187a552540025c377", "咖啡档 ¥21.00（永久，全部内容）",
+                       New Integer() {6, 7, 10, 11, 12, 13, 14, 25, 26, 27, 28})
     }
 
     ''' <summary>开发者模拟的档位（只能由开发者身份设置，不是真实赞助）。</summary>
@@ -74,7 +79,7 @@ Friend Module ModAfdian
         Dim Choices As New List(Of IMyRadio)
         For Each Plan As AfdianPlan In AfdianPlans
             Choices.Add(New MyRadioBox With {
-                .Text = Plan.DisplayName & "（解锁 " & ThemesText(Plan.Themes) & "）",
+                .Text = Plan.DisplayName & "（" & If(Plan.Themes.Length = 0, "不解锁主题", "解锁 " & ThemesText(Plan.Themes)) & "）",
                 .Checked = (Plan.PlanId = DevPlanId)
             })
         Next
@@ -82,7 +87,7 @@ Friend Module ModAfdian
         If Selected Is Nothing Then Return
         Dim Picked As AfdianPlan = AfdianPlans(Selected.Value)
         Settings.Set("SecretDevPlanId", Picked.PlanId)
-        Hint($"已模拟档位「{Picked.DisplayName}」，解锁：{ThemesText(Picked.Themes)}", HintType.Green)
+        Hint($"已模拟档位「{Picked.DisplayName}」，{If(Picked.Themes.Length = 0, "不解锁主题", "解锁：" & ThemesText(Picked.Themes))}", HintType.Green)
         RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI))
     End Sub
 
@@ -92,6 +97,20 @@ Friend Module ModAfdian
         Dim Names As New List(Of String)
         For Each Value As Integer In Themes
             Select Case Value
+                Case 6
+                    Names.Add("铁杆粉")
+                Case 7
+                    Names.Add("神秘紫")
+                Case 10
+                    Names.Add("跳票红")
+                Case 11
+                    Names.Add("极客蓝")
+                Case 12
+                    Names.Add("滑稽彩")
+                Case 13
+                    Names.Add("欧皇彩")
+                Case 14
+                    Names.Add("自定义")
                 Case 25
                     Names.Add("磨砂玻璃")
                 Case 26
@@ -130,6 +149,26 @@ Friend Module ModAfdian
     Friend ReadOnly Property DonationUnlocked As Boolean
         Get
             Return Settings.Get(Of Boolean)(UnlockKey)
+        End Get
+    End Property
+
+    ''' <summary>本地记住的档位 ID（哪一件商品的订单）。</summary>
+    Friend ReadOnly Property DonationPlanId As String
+        Get
+            Return Settings.Get(Of String)("SecretAfdianPlanId")
+        End Get
+    End Property
+
+    ''' <summary>当前档位能解锁的主题；没记到档位就按全部放行，兼容早期已核验的订单。</summary>
+    Friend ReadOnly Property DonationThemes As Integer()
+        Get
+            If Not DonationUnlocked Then Return New Integer() {}
+            Dim CurrentId As String = DonationPlanId
+            If CurrentId = "" Then Return New Integer() {6, 7, 10, 11, 12, 13, 14, 25, 26, 27, 28}
+            For Each Plan As AfdianPlan In AfdianPlans
+                If Plan.PlanId = CurrentId Then Return Plan.Themes
+            Next
+            Return New Integer() {6, 7, 10, 11, 12, 13, 14, 25, 26, 27, 28}
         End Get
     End Property
 
@@ -192,6 +231,9 @@ Friend Module ModAfdian
         Return If(Best.Length >= 8, Best, Value)
     End Function
 
+    '最近一次校验命中的档位 ID，由 AfdianCheckByServer 写回
+    Private LastPlanId As String = ""
+
     Private Sub AfdianVerifyOrderNo(OrderNo As String)
         RunInThread(Sub()
                         Dim Status As Integer = AfdianCheckByServer(OrderNo)
@@ -199,6 +241,7 @@ Friend Module ModAfdian
                                     Select Case Status
                                         Case UnlockOk
                                             Settings.Set(OrderNoKey, OrderNo)
+                                            Settings.Set("SecretAfdianPlanId", LastPlanId)
                                             Settings.Set(UnlockKey, True)
                                             Hint("订单核对通过，主题颜色已解锁", HintType.Green)
                                         Case UnlockNotFound
@@ -228,7 +271,10 @@ Friend Module ModAfdian
                 Dim json As JObject = JObject.Parse(Result)
                 Dim ok = json("ok")
                 If ok IsNot Nothing AndAlso ok.Type = JTokenType.Boolean Then
-                    If ok.Value(Of Boolean)() Then Return UnlockOk
+                    If ok.Value(Of Boolean)() Then
+                        LastPlanId = If(json("plan_id")?.ToString(), "")
+                        Return UnlockOk
+                    End If
                     Dim Msg As String = If(json("msg")?.ToString(), "")
                     Return If(Msg = "unpaid" OrElse Msg = "plan mismatch", UnlockRejected, UnlockNotFound)
                 End If
@@ -252,6 +298,7 @@ Friend Module ModAfdian
                                     Logger.Info("订单号复验没通过，解锁取消")
                                 End If
                             Case UnlockOk
+                                If LastPlanId <> "" Then Settings.Set("SecretAfdianPlanId", LastPlanId)
                                 If Not DonationUnlocked Then Settings.Set(UnlockKey, True)
                         End Select
                     End Sub)
@@ -260,6 +307,7 @@ Friend Module ModAfdian
     ''' <summary>清除本地订单号与解锁标记。</summary>
     Friend Sub AfdianSignOut()
         Settings.Set(OrderNoKey, "")
+        Settings.Set("SecretAfdianPlanId", "")
         Settings.Set(UnlockKey, False)
         Hint("已解除爱发电绑定", HintType.Blue)
     End Sub
