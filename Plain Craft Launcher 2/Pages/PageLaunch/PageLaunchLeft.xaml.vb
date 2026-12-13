@@ -635,8 +635,9 @@ Finish:
         '实际的启动
         If BtnLaunch.Text = "启动游戏" Then
             McLaunchStart()
-        ElseIf BtnLaunch.Text = "下载游戏" Then
-            FrmMain.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadInstall)
+        ElseIf BtnLaunch.Text = "添加同步源" Then
+            '没有本地版本时，引导去同步页添加同步源
+            FrmMain.PageChange(FormMain.PageType.Iota, FormMain.PageSubType.IotaSource)
         End If
     End Sub
     Private BtnLaunchState As Integer = 0
@@ -673,16 +674,16 @@ Finish:
                 FrmLaunchLeft.BtnMore.Visibility = Visibility.Collapsed
             Case 1
                 Logger.Info("启动按钮：无 Minecraft 版本，下载已禁用")
-                FrmLaunchLeft.BtnLaunch.Text = "启动游戏"
-                FrmLaunchLeft.BtnLaunch.IsEnabled = False
-                FrmLaunchLeft.LabVersion.Text = "未找到可用的游戏版本"
+                FrmLaunchLeft.BtnLaunch.Text = "添加同步源"
+                FrmLaunchLeft.BtnLaunch.IsEnabled = True
+                FrmLaunchLeft.LabVersion.Text = "未找到可用的游戏同步源"
                 FrmLaunchLeft.BtnVersion.IsEnabled = True
                 FrmLaunchLeft.BtnMore.Visibility = Visibility.Collapsed
             Case 2
                 Logger.Info("启动按钮：无 Minecraft 版本，要求下载")
-                FrmLaunchLeft.BtnLaunch.Text = "下载游戏"
+                FrmLaunchLeft.BtnLaunch.Text = "添加同步源"
                 FrmLaunchLeft.BtnLaunch.IsEnabled = True
-                FrmLaunchLeft.LabVersion.Text = "未找到可用的游戏版本"
+                FrmLaunchLeft.LabVersion.Text = "未找到可用的游戏同步源"
                 FrmLaunchLeft.BtnVersion.IsEnabled = True
                 FrmLaunchLeft.BtnMore.Visibility = Visibility.Collapsed
             Case 3

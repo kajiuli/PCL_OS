@@ -110,6 +110,34 @@ Friend Module ModSecret
         End Try
     End Sub
     ''' <summary>
+    ''' 用户切换主题时的入口：先应用配色，玻璃系主题顺手把窗口不透明度与背景模糊调到配套值。
+    ''' 只有用户主动切换才会走到这里，启动时恢复主题不会覆盖手动调好的透明度。
+    ''' </summary>
+    Friend Sub ThemeChanged(Value As Integer)
+        ThemeRefresh(Value)
+        ApplyGlassPreset(Value)
+    End Sub
+
+    ''' <summary>玻璃系主题配套的透明度与模糊（不透明度 0~600 对应窗口 0.4~1.0）。</summary>
+    Private Sub ApplyGlassPreset(Id As Integer)
+        Try
+            Select Case Id
+                Case 24 '玻璃
+                    Settings.Set("UiLauncherTransparent", 150)
+                    Settings.Set("UiBackgroundBlur", 20)
+                Case 25 '磨砂玻璃
+                    Settings.Set("UiLauncherTransparent", 80)
+                    Settings.Set("UiBackgroundBlur", 40)
+                Case 26 '液态玻璃
+                    Settings.Set("UiLauncherTransparent", 120)
+                    Settings.Set("UiBackgroundBlur", 30)
+            End Select
+        Catch ex As Exception
+            Logger.Warn(ex, "应用玻璃主题配套设置失败")
+        End Try
+    End Sub
+
+    ''' <summary>
     ''' 按主题编号设置色相 / 饱和度，供 ThemeRefresh 计算整套颜色。
     ''' </summary>
     Private Sub ApplyThemePreset(Id As Integer)
