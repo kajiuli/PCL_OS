@@ -540,6 +540,21 @@ Public Class FormMain
                 Next
             End Sub, "强行停止下载任务")
         End If
+        '关闭由启动器启动的游戏：启动器关掉以后，游戏不该还留在后台跑
+        '只在用户主动关窗口时处理（SendWarning=True），系统注销、更新重启这些路径不动游戏
+        If SendWarning Then
+            Dim GameProcess As Process = ModLaunch.McLaunchProcess
+            If GameProcess IsNot Nothing Then
+                Try
+                    If Not GameProcess.HasExited Then
+                        GameProcess.Kill()
+                        Logger.Info("已随启动器关闭游戏进程")
+                    End If
+                Catch ex As Exception
+                    Logger.Warn(ex, "关闭游戏进程失败")
+                End Try
+            End If
+        End If
         '关闭联机？
         If FrmLinkMain?.TryExit(Not SendWarning, True) Then Return
         '关闭
