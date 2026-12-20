@@ -26,10 +26,7 @@ Public Module ModIotaSync
     Private LastFailed As String = ""
 
     '===== 服务器地址（固定在代码里，绝不写入配置文件）=====
-    Private Const IotaAddressPrimary As String = "https://server.kajiuli.os.kg"
-    Private Const IotaAddressBackup As String = "https://mslx.57016298.xyz"
-    Private ReadOnly IotaAddressLock As New Object
-    Private IotaServerAddress As String = ""
+    Private Const IotaAddress As String = "https://mslx.kajiuli.cn"
 
 #Region "同步计划模型"
 
@@ -873,74 +870,16 @@ Public Module ModIotaSync
 
 #Region "网络请求"
 
-    ''' <summary>当前使用的服务器地址。未确定时按“主地址 → 备用地址”的顺序探测。</summary>
     Public Function CurrentIotaAddress() As String
-        SyncLock IotaAddressLock
-            If IotaServerAddress <> "" Then Return IotaServerAddress
-        End SyncLock
-        For Each candidate As String In {IotaAddressPrimary, IotaAddressBackup}
-            If ProbeIotaAddress(candidate) Then
-                SyncLock IotaAddressLock
-                    IotaServerAddress = candidate
-                End SyncLock
-                Return candidate
-            End If
-        Next
-        Return IotaAddressPrimary
+        Return IotaAddress
     End Function
 
-    ''' <summary>丢弃已探测到的地址，下次请求会重新从主地址开始试。</summary>
-    Public Sub ResetIotaAddress()
-        SyncLock IotaAddressLock
-            IotaServerAddress = ""
-        End SyncLock
-    End Sub
-
-    ''' <summary>探测服务器是否在线：只要拿到任意 HTTP 响应就算在线（401、404 也算）。</summary>
-    Private Function ProbeIotaAddress(address As String) As Boolean
-        Try
-            Using client As New HttpClient()
-                client.Timeout = TimeSpan.FromSeconds(6)
-                Using response = client.GetAsync(address.TrimEnd("/"c) & "/api/plugins/mslx-plugin-iota-sync/sync/source").Result
-                    Return True
-                End Using
-            End Using
-        Catch ex As Exception
-            Logger.Warn(ex, "同步服务器不可达：" & address)
-            Return False
-        End Try
-    End Function
-
-    ''' <summary>按主地址优先、备用地址兜底的顺序请求同步接口。</summary>
     Private Function IotaRequest(code As String, endpoint As String, Optional instanceId As Integer? = Nothing) As JObject
-        '先试上次成功的地址
-        Dim cached As String
-        SyncLock IotaAddressLock
-            cached = IotaServerAddress
-        End SyncLock
-        If cached <> "" Then
-            Try
-                Return RequestJson(cached, code, endpoint, instanceId)
-            Catch ex As Exception
-                Logger.Warn(ex, "同步服务器请求失败，改为重新探测：" & cached)
-                ResetIotaAddress()
-            End Try
-        End If
-        Dim lastError As Exception = Nothing
-        For Each candidate As String In {IotaAddressPrimary, IotaAddressBackup}
-            If Not ProbeIotaAddress(candidate) Then Continue For
-            Try
-                Dim result = RequestJson(candidate, code, endpoint, instanceId)
-                SyncLock IotaAddressLock
-                    IotaServerAddress = candidate
-                End SyncLock
-                Return result
-            Catch ex As Exception
-                lastError = ex
-            End Try
-        Next
-        Throw New Exception("无法连接同步服务器" &
-                            If(lastError Is Nothing, "，请检查网络连接后重试。", "：" & lastError.Message))
+        Try
+            Return RequestJson(IotaAddress, code, endpoint, instanceId)
+        Catch ex As Exception
+            Throw New Exception("无法连接同步服务器：" & ex.Message)
+        End Try
     End Function
 
     Private Function RequestJson(address As String, code As String, endpoint As String,

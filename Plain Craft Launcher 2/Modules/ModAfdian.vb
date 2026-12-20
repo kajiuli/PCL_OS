@@ -11,11 +11,8 @@ Friend Module ModAfdian
 
 #Region "配置"
 
-    ''' <summary>自建校验接口的域名，按顺序试：主域名挂了自动用备用。</summary>
-    Private ReadOnly AfdianCheckHosts As String() = {
-        "https://pcl.57016298.xyz",
-        "https://pcl.kajiuli.cn"
-    }
+    ''' <summary>自建校验接口的地址，固定一个。</summary>
+    Private Const AfdianCheckHost As String = "https://pcl.kajiuli.cn"
     ''' <summary>赞助主页。</summary>
     Friend Const AfdianSponsorUrl As String = "https://afdian.com/a/kajiuli"
     ''' <summary>解锁档位的下单链接。</summary>
@@ -258,31 +255,27 @@ Friend Module ModAfdian
 
     ''' <summary>
     ''' 问自建接口，返回 UnlockOk / UnlockNotFound / UnlockRejected / UnlockError。
-    ''' 两个域名背后是同一套服务、同一份数据，所以只在「连不上」时才换备用域名：
-    ''' 只要主域名正常返回了结果（哪怕是"没查到"），就直接用这个结果，不再问第二台。
     ''' </summary>
     Private Function AfdianCheckByServer(OrderNo As String) As Integer
-        For Each Host As String In AfdianCheckHosts
-            Try
-                Dim Result As String = NetRequestByClientRetry(Host & "/api/afdian-check", HttpMethod.Post,
-                                                               Content:="order_no=" & Uri.EscapeDataString(OrderNo),
-                                                               ContentType:="application/x-www-form-urlencoded",
-                                                               RequireJson:=True)
-                Dim json As JObject = JObject.Parse(Result)
-                Dim ok = json("ok")
-                If ok IsNot Nothing AndAlso ok.Type = JTokenType.Boolean Then
-                    If ok.Value(Of Boolean)() Then
-                        LastPlanId = If(json("plan_id")?.ToString(), "")
-                        Return UnlockOk
-                    End If
-                    Dim Msg As String = If(json("msg")?.ToString(), "")
-                    Return If(Msg = "unpaid" OrElse Msg = "plan mismatch", UnlockRejected, UnlockNotFound)
+        Try
+            Dim Result As String = NetRequestByClientRetry(AfdianCheckHost & "/api/afdian-check", HttpMethod.Post,
+                                                           Content:="order_no=" & Uri.EscapeDataString(OrderNo),
+                                                           ContentType:="application/x-www-form-urlencoded",
+                                                           RequireJson:=True)
+            Dim json As JObject = JObject.Parse(Result)
+            Dim ok = json("ok")
+            If ok IsNot Nothing AndAlso ok.Type = JTokenType.Boolean Then
+                If ok.Value(Of Boolean)() Then
+                    LastPlanId = If(json("plan_id")?.ToString(), "")
+                    Return UnlockOk
                 End If
-                Logger.Warn($"校验接口返回看不懂的内容：{Result}")
-            Catch ex As Exception
-                Logger.Warn(ex, $"校验接口 {Host} 连不上，尝试下一个域名")
-            End Try
-        Next
+                Dim Msg As String = If(json("msg")?.ToString(), "")
+                Return If(Msg = "unpaid" OrElse Msg = "plan mismatch", UnlockRejected, UnlockNotFound)
+            End If
+            Logger.Warn($"校验接口返回看不懂的内容：{Result}")
+        Catch ex As Exception
+            Logger.Warn(ex, $"校验接口 {AfdianCheckHost} 连不上")
+        End Try
         Return UnlockError
     End Function
 
