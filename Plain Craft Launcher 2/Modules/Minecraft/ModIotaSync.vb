@@ -14,7 +14,7 @@ Imports Newtonsoft.Json.Linq
 ''' </summary>
 Public Module ModIotaSync
 
-    Public Const IotaLauncherVersion As String = "1.3.2"
+    Public Const IotaLauncherVersion As String = "0.0.5"
     Private ReadOnly ConfigPath As String = Paths.Base & "PCL\IotaSync.json"
     Private ReadOnly HistoryPath As String = Paths.Base & "PCL\IotaSyncHistory.json"
     Private ReadOnly ConfigLock As New Object
