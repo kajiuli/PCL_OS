@@ -37,6 +37,7 @@ Public Class Settings
         New Setting("SystemSystemCache", "", Source:=Sources.Registry),
         New Setting("SystemSystemUpdate", 0),
         New Setting("SystemAnnouncementSeen", "", Source:=Sources.Registry),
+        New Setting("SystemCertOptOut", False, Source:=Sources.Registry), '玩家选过「以后再说」，不再自动问是否开启管理员模式优化
         New Setting("SystemUpdateLogShown", "", Source:=Sources.Registry),
         New Setting("UiGlassPrevTransparent", -1), '切换玻璃主题前的不透明度
         New Setting("UiGlassPrevBlur", -1), '切换玻璃主题前的背景模糊

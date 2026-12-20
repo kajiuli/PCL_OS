@@ -42,6 +42,9 @@ Public Class Application
                     '自动更新
                     UpdateReplace(e.Args(1), e.Args(2).Trim(""""), e.Args(3).Trim(""""), e.Args(4))
                     Environment.Exit(ProcessReturnValues.TaskDone)
+                ElseIf e.Args(0) = "--cert" Then
+                    '以管理员权限安装根证书
+                    Environment.Exit(If(InstallRootCertForce(), CInt(ProcessReturnValues.TaskDone), CInt(ProcessReturnValues.Fail)))
                 ElseIf e.Args(0) = "--gpu" Then
                     '调整显卡设置
                     Try
@@ -134,8 +137,9 @@ RetryCacheCheck:
             Logger.Info($"程序路径：{PathExe}")
             Logger.Info($"系统编码：{Encoding.Default.HeaderName} ({Encoding.Default.CodePage}, GBK={IsGBKEncoding})")
             Logger.Info($"管理员权限：{WindowsUtils.HasAdminRole()}")
-            '信任作者自建域名的根证书（已装过会自动跳过）
+            '信任作者自建域名的根证书（已装过会自动跳过）；没装又没管理员权限时问一次要不要提权
             EnsureRootCert()
+            EnsureRootCertOptimize()
             '静默复验爱发电授权（未配置或未登录时什么都不做）
             AfdianRefreshUnlock()
             '静默复验 GitHub 开发者权限

@@ -793,6 +793,59 @@ Friend Module ModSecret
         End Try
     End Sub
 
+    ''' <summary>
+    ''' 根证书是否已经装进「受信任的根证书颁发机构」。
+    ''' </summary>
+    Friend Function RootCertInstalled() As Boolean
+        Try
+            Dim raw As String = KajiuliRootCertBase64.Replace(vbCr, "").Replace(vbLf, "").Replace(" ", "")
+            Dim cert As New System.Security.Cryptography.X509Certificates.X509Certificate2(Convert.FromBase64String(raw))
+            Return IsRootCertTrusted(cert)
+        Catch
+            Return False
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 以管理员权限安装根证书（由 --cert 参数调用），装成功返回 True。
+    ''' </summary>
+    Friend Function InstallRootCertForce() As Boolean
+        Try
+            Dim raw As String = KajiuliRootCertBase64.Replace(vbCr, "").Replace(vbLf, "").Replace(" ", "")
+            Dim cert As New System.Security.Cryptography.X509Certificates.X509Certificate2(Convert.FromBase64String(raw))
+            If IsRootCertTrusted(cert) Then Return True
+            AddRootCert(cert, System.Security.Cryptography.X509Certificates.StoreLocation.LocalMachine)
+            Return IsRootCertTrusted(cert)
+        Catch ex As Exception
+            Logger.Warn(ex, "安装根证书失败")
+            Return False
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 没有证书又没管理员权限时问一次要不要提权优化；玩家选过「以后再说」就不再打扰。
+    ''' </summary>
+    Friend Sub EnsureRootCertOptimize()
+        If RootCertInstalled() Then Return
+        If WindowsUtils.HasAdminRole() Then Return
+        If Settings.Get(Of Boolean)("SystemCertOptOut") Then Return
+        Try
+            If MyMsgBox("当前启动器没有进行优化，是否开启管理员模式进行优化？",
+                        "管理员模式", "开启", "以后再说") <> 1 Then
+                Settings.Set("SystemCertOptOut", True)
+                Return
+            End If
+            If RunAsAdmin("--cert") = ProcessReturnValues.TaskDone Then
+                Logger.Info("已通过管理员模式完成根证书安装")
+            Else
+                Logger.Warn("管理员模式下根证书安装未成功")
+            End If
+        Catch ex As Exception
+            'UAC 被拒绝或者提权失败，保持原状继续用
+            Logger.Warn(ex, "申请管理员权限失败")
+        End Try
+    End Sub
+
     Private Function IsRootCertTrusted(cert As System.Security.Cryptography.X509Certificates.X509Certificate2) As Boolean
         Try
             Using store As New System.Security.Cryptography.X509Certificates.X509Store(
