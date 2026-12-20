@@ -419,7 +419,12 @@ Refresh:
     '爱发电账号解锁
     '开发者身份验证（GitHub Device Flow）
     Private Sub BtnLauncherHideGithub_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherHideGithub.Click
-        RunInThread(Sub() GithubStartDeviceAuth())
+        RunInThread(
+        Sub()
+            GithubStartDeviceAuth()
+            '验证完回到本页重刷一次，不然要等切页才会看到开发者身份生效
+            RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI))
+        End Sub)
     End Sub
 
     Private Sub BtnLauncherHideAfdian_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherHideAfdian.Click
