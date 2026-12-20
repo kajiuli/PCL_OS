@@ -875,11 +875,33 @@ Public Module ModIotaSync
     End Function
 
     Private Function IotaRequest(code As String, endpoint As String, Optional instanceId As Integer? = Nothing) As JObject
-        Try
-            Return RequestJson(IotaAddress, code, endpoint, instanceId)
-        Catch ex As Exception
-            Throw New Exception("无法连接同步服务器：" & ex.Message)
-        End Try
+        Dim lastError As Exception = Nothing
+        For attempt As Integer = 1 To 3
+            Try
+                Return RequestJson(IotaAddress, code, endpoint, instanceId)
+            Catch ex As Exception
+                '同步码错误、服务器明确报错这类问题重试也没用，直接抛给调用方
+                If Not IsIotaTransportError(ex) Then Throw
+                lastError = ex
+                Logger.Warn(ex, $"同步请求第 {attempt} 次失败：{endpoint}")
+                If attempt < 3 Then Thread.Sleep(If(attempt = 1, 400, 1200))
+            End Try
+        Next
+        Throw New Exception("无法连接同步服务器：" & lastError.Message)
+    End Function
+
+    ''' <summary>判断异常是不是网络层问题（连不上、超时、连接被断开），只有这类才值得换节点重试。</summary>
+    Private Function IsIotaTransportError(ex As Exception) As Boolean
+        Dim current As Exception = ex
+        Do While current IsNot Nothing
+            If TypeOf current Is WebException OrElse
+               TypeOf current Is HttpRequestException OrElse
+               TypeOf current Is Sockets.SocketException OrElse
+               TypeOf current Is IO.IOException OrElse
+               TypeOf current Is Threading.Tasks.TaskCanceledException Then Return True
+            current = current.InnerException
+        Loop
+        Return False
     End Function
 
     Private Function RequestJson(address As String, code As String, endpoint As String,
