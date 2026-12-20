@@ -44,19 +44,15 @@ Friend Module ModGithub
 
 #Region "登录流程"
 
-    '防止同一时间跑起两套 Device Flow：两个设备码会让浏览器授权页、提示框都弹两次，
-    '用户只授权其中一个，另一个一直轮询到超时
-    Private AuthRunning As Integer
-
     ''' <summary>
     ''' 走一遍 Device Flow：申请设备码 → 弹码让用户去网页输入 → 轮询拿 token → 校验仓库权限。
     ''' 阻塞调用，请放在后台线程里。
     ''' </summary>
     Friend Sub GithubStartDeviceAuth()
-        '已经在登录流程里了就直接忽略这次点击
-        If System.Threading.Interlocked.CompareExchange(AuthRunning, 1, 0) <> 0 Then Return
+        Logger.Info("开始 GitHub 开发者验证")
         Try
             Dim device As JObject = GithubRequestDeviceCode()
+            Logger.Info($"GitHub 设备码申请{(If(device Is Nothing, "失败", "完成"))}")
             If device Is Nothing Then
                 Hint("无法连接 GitHub，请检查网络后重试", HintType.Red)
                 Return
@@ -99,8 +95,6 @@ Friend Module ModGithub
         Catch ex As Exception
             Logger.Warn(ex, "GitHub 开发者登录失败")
             Hint("GitHub 登录失败：" & ex.Message, HintType.Red)
-        Finally
-            System.Threading.Interlocked.Exchange(AuthRunning, 0)
         End Try
     End Sub
 

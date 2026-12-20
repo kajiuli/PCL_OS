@@ -27,8 +27,6 @@ Public Module ModIotaSync
 
     '===== 服务器地址（固定在代码里，绝不写入配置文件）=====
     Private Const IotaAddress As String = "https://mslx.kajiuli.cn"
-    '拿到网页而不是 JSON 时的统一说法，也用它判断这次失败值不值得换个节点重试
-    Private Const IotaBadResponseMessage As String = "同步服务器返回了网页而不是数据，可能被 CDN 拦截"
 
 #Region "同步计划模型"
 
@@ -896,8 +894,6 @@ Public Module ModIotaSync
     Private Function IsIotaTransportError(ex As Exception) As Boolean
         Dim current As Exception = ex
         Do While current IsNot Nothing
-            '被 CDN 拦到网页：换条连接、换个边缘节点很可能就好了
-            If current.Message.Contains(IotaBadResponseMessage) Then Return True
             If TypeOf current Is WebException OrElse
                TypeOf current Is HttpRequestException OrElse
                TypeOf current Is Sockets.SocketException OrElse
@@ -943,8 +939,6 @@ Public Module ModIotaSync
                 Throw New Exception($"服务器返回 {CInt(response.StatusCode)}" &
                                     If(detail = "", If(reason = "", "。", $"（{reason}）。"), $"：{detail}"))
             End If
-            '边缘加速偶尔会返回拦截页，这时候拿到的是 HTML，直接解析会报看不懂的英文错误
-            If body.TrimStart().StartsWith("<") Then Throw New Exception(IotaBadResponseMessage)
             Return JObject.Parse(body)
         End Using
     End Function
