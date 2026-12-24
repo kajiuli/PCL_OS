@@ -84,9 +84,7 @@ Friend Module ModSecret
             {24, New String() {"#434546", "#76848F", "#929DA5", "#AEB6BC", "#CED3D7", "#E7EAEC", "#F1F2F4", "#F7F7F8"}},
             {25, New String() {"#414243", "#737A82", "#8D939A", "#A9ADB2", "#CCCFD2", "#E7E9EA", "#F1F2F3", "#F7F7F8"}},
             {26, New String() {"#404647", "#5E96A1", "#7EABB4", "#9FC0C6", "#C5D9DD", "#E4EDEF", "#EFF4F6", "#F5F9F9"}},
-            {28, New String() {"#484135", "#C38A18", "#E5A62A", "#EAB957", "#F3D8A1", "#FAEED5", "#FCF6E8", "#FDF9F1"}},
-            '深空黑：与 MSLX 插件模板 dark 变量同一套值（page/区面/brand/正文）
-            {29, New String() {"#E6EDF6", "#2F6FD0", "#4F9BFF", "#6FB0FF", "#8DC0FF", "#1E2B40", "#1B2230", "#141A24"}}
+            {28, New String() {"#484135", "#C38A18", "#E5A62A", "#EAB957", "#F3D8A1", "#FAEED5", "#FCF6E8", "#FDF9F1"}}
     }
 
     ''' <summary>当前主题是否是暗色（需要把中性色、卡片底色整套翻过来）。</summary>
@@ -106,6 +104,10 @@ Friend Module ModSecret
     Public Sub ThemeRefresh(Optional NewTheme As Integer = -1, Optional Force As Boolean = False)
         Try
             EnsureThemeWatch()
+            '深空黑：与 MSLX 插件模板 dark 变量同一套值（page/区面/brand/正文）
+            If Not ThemePalettes.ContainsKey(ThemeDarkId) Then
+                ThemePalettes.Add(ThemeDarkId, New String() {"#E6EDF6", "#2F6FD0", "#4F9BFF", "#6FB0FF", "#8DC0FF", "#1E2B40", "#1B2230", "#141A24"})
+            End If
             If Not Force AndAlso ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
             If NewTheme >= 0 Then ThemeNow = NewTheme
             '跟随系统时按系统深浅色走到亮色或深空黑，色板编号单独算，ThemeNow 保留用户的选择
