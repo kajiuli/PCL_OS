@@ -205,7 +205,7 @@ Public Class MySkin3D
         '头（叠加层在原图右侧 +32 处）
         AddPart(BodyGroup, 8, 8, 8, 0, 24, 0, 32, 0, BaseSource, OuterSource, Normal,
                 Face(8, 8, 8, 8), Face(24, 8, 8, 8), Face(0, 8, 8, 8), Face(16, 8, 8, 8),
-                Face(8, 0, 8, 8), Face(16, 0, 8, 8))
+                Face(8, 0, 8, 8), Face(16, 0, 8, 8), NoShell:=True)
         '身体
         AddPart(BodyGroup, 8, 12, 4, 0, 12, 0, 0, 16, BaseSource, OuterSource, Normal,
                 Face(20, 20, 8, 12), Face(32, 20, 8, 12), Face(16, 20, 4, 12), Face(28, 20, 4, 12),
@@ -256,8 +256,11 @@ Public Class MySkin3D
                         CX As Double, BottomY As Double, CZ As Double, OX As Integer, OY As Integer,
                         BaseSource As BitmapSource, OuterSource As BitmapSource, CheckBmp As System.Drawing.Bitmap,
                         Front As Int32Rect, Back As Int32Rect, LeftFace As Int32Rect, RightFace As Int32Rect,
-                        Top As Int32Rect, Bottom As Int32Rect)
+                        Top As Int32Rect, Bottom As Int32Rect, Optional NoShell As Boolean = False)
         AddBox(Target, BaseSource, W, H, D, CX, BottomY, CZ, Front, Back, LeftFace, RightFace, Top, Bottom)
+        '头这类脸部细节密集的部位不再叠加几何外壳，第二层直接烘焙进贴图，
+        '否则外壳四边形很容易盖住只有一两像素宽的眼睛
+        If NoShell Then Return
         If Not AnyOpaque(CheckBmp, OX, OY, Front, Back, LeftFace, RightFace, Top, Bottom) Then Return
         If AllOpaque(CheckBmp, OX, OY, Front, Back, LeftFace, RightFace, Top, Bottom) Then
             '叠加层整块都有内容（外套、裤子）：直接套一个外壳，看得见厚度
