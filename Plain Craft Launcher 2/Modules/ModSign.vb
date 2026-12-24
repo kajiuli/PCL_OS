@@ -237,8 +237,43 @@ Friend Module ModSign
     '根证书指纹白名单（大写、不带空格）。留空则只按上面的主体名判断
     Private ReadOnly TrustedRootThumbs As String() = New String() {"FC2BC8D2360EC99489E961C2B5A3FC43602A64C2"}
 
+    '===== 固定签名证书指纹（Kajiuli-Signing-Certificate，Issuer = Kajiuli Root CA，有效期 2026-10-12 ~ 2029-10-12）=====
+    '只记证书哈希，不查链、不联网：三样全对上才算自家签名
+    Private Const PinnedCertMd5 As String = "7646E3041DF1A75A83280BFC5B5B5C63"
+    Private Const PinnedCertSha1 As String = "149528284319D8C907E82D127FB26DA9EE546A25"
+    Private Const PinnedCertSha256 As String = "0B63FCD065B31AEB250C182DF0514D844FAAC9A02DA66A33A63FEFB0A2425898"
+
+    ''' <summary>签名证书必须就是记录在案的那一张：MD5 / SHA1 / SHA256 三项指纹全部一致。</summary>
+    Private Function CheckPinnedCert(Cert As X509Certificate2) As String
+        Dim Raw As Byte() = Cert.RawData
+        Dim Md5Text As String
+        Dim Sha1Text As String
+        Dim Sha256Text As String
+        Using Hasher As Security.Cryptography.MD5 = Security.Cryptography.MD5.Create()
+            Md5Text = HexUpper(Hasher.ComputeHash(Raw))
+        End Using
+        Using Hasher As Security.Cryptography.SHA1 = Security.Cryptography.SHA1.Create()
+            Sha1Text = HexUpper(Hasher.ComputeHash(Raw))
+        End Using
+        Using Hasher As Security.Cryptography.SHA256 = Security.Cryptography.SHA256.Create()
+            Sha256Text = HexUpper(Hasher.ComputeHash(Raw))
+        End Using
+        If Md5Text <> PinnedCertMd5 OrElse Sha1Text <> PinnedCertSha1 OrElse Sha256Text <> PinnedCertSha256 Then
+            Return "签名证书不是官方的签名证书（指纹不匹配），文件可能被换过证书重新签过"
+        End If
+        Return ""
+    End Function
+
+    Private Function HexUpper(Bytes As Byte()) As String
+        Dim Builder As New Text.StringBuilder()
+        For Each One In Bytes
+            Builder.Append(One.ToString("X2", Globalization.CultureInfo.InvariantCulture))
+        Next
+        Return Builder.ToString()
+    End Function
+
     ''' <summary>
-    ''' 校验自身 exe：签名未被篡改、证书链可信、未被吊销。返回空字符串表示通过，否则返回失败原因。
+    ''' 校验自身 exe：签名未被篡改、证书指纹是官方那张、未被吊销。返回空字符串表示通过，否则返回失败原因。
     ''' 全程离线，不去访问 certificate.kajiuli.cn，免得域名一挂把启动器自己锁死。
     ''' </summary>
     Friend Function VerifySelfSignature() As String
@@ -264,9 +299,9 @@ Friend Module ModSign
         Dim State As Integer = WinVerifyTrustFile(ExePath)
         If State <> 0 Then Return $"文件签名校验失败（0x{State:X8}），文件可能已经被改过"
 
-        '3. 链可信：必须由自己的根证书签发
-        Dim ChainError As String = CheckChain(Signer)
-        If ChainError <> "" Then Return ChainError
+        '3. 证书必须是记录在案的那一张：只比 MD5 / SHA1 / SHA256 指纹，离线、不查链
+        Dim PinError As String = CheckPinnedCert(Signer)
+        If PinError <> "" Then Return PinError
 
         '4. 吊销：用内置的 CRL 离线判断
         Dim Revoked As Boolean = False
