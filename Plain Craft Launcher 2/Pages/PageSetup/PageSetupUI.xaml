@@ -115,7 +115,7 @@
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="27" 
                                               Grid.Column="2" Grid.Row="5" Text="土豪金" x:Name="RadioLauncherTheme27" IsEnabled="False" ToolTip="赞助专属，赞助后解锁：厚实的金色" ToolTipService.ShowOnDisabled="True" Visibility="Collapsed" Margin="0,0,8,10" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="9" 
-                                              Grid.Column="5" Grid.Row="4" Text="活跃橙" x:Name="RadioLauncherTheme9" IsEnabled="False" ToolTip="开发者专属，通过「我是开发者」登录后解锁" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
+                                              Grid.Column="5" Grid.Row="4" Text="活跃橙" x:Name="RadioLauncherTheme9" IsEnabled="False" ToolTip="开发者专属，在「关于」页连点 PCL OS 五次验证后解锁" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="28" 
                                               Grid.Column="1" Grid.Row="5" Text="秋仪金" x:Name="RadioLauncherTheme28" IsEnabled="False" ToolTip="赞助专属，购买「秋仪金」皮肤后解锁：秋天的金黄" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
                             <Border x:Name="PanLauncherHide" Grid.RowSpan="6" Grid.ColumnSpan="6" Background="#EEF5F6F8" CornerRadius="8" Visibility="Collapsed" Margin="-4,-24,-4,0">
