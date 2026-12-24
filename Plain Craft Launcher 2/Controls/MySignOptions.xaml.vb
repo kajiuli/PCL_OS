@@ -54,9 +54,39 @@ Public Class MySignOptions
                             End Sub)
                     End Sub, "SignOpt 诊断")
             End Sub
+
+        '诊断：确认鼠标事件到底有没有到达这个窗口，以及被哪个元素接住
+        AddHandler Me.PreviewMouseDown,
+            Sub(Sender As Object, E As MouseButtonEventArgs)
+                Try
+                    Dim Src As Object = E.OriginalSource
+                    Dim SrcName As String = ""
+                    If TypeOf Src Is FrameworkElement Then SrcName = CType(Src, FrameworkElement).Name
+                    Logger.Info($"签名选项 鼠标按下：{If(Src Is Nothing, "无", Src.GetType.Name)}/{SrcName} 位置={E.GetPosition(Me)}")
+                Catch
+                End Try
+            End Sub
+        AddHandler Me.PreviewMouseUp,
+            Sub(Sender As Object, E As MouseButtonEventArgs)
+                Try
+                    Dim Src As Object = E.OriginalSource
+                    Dim SrcName As String = ""
+                    If TypeOf Src Is FrameworkElement Then SrcName = CType(Src, FrameworkElement).Name
+                    Logger.Info($"签名选项 鼠标抬起：{If(Src Is Nothing, "无", Src.GetType.Name)}/{SrcName}")
+                Catch
+                End Try
+            End Sub
+        AddHandler Me.Activated, Sub() Logger.Info("签名选项 窗口已激活")
+        AddHandler Me.Deactivated, Sub() Logger.Info("签名选项 窗口失去激活")
     End Sub
 
     Private Sub PanBack_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
+        '诊断：内容区里的每次按下都会冒泡到这里。如果日志里点复选框也出现这条，
+        '说明 DragMove 把这次点击吃掉了，控件永远收不到抬起
+        Try
+            Logger.Info($"签名选项 拖动区被按下：源={If(e.OriginalSource Is Nothing, "无", e.OriginalSource.GetType.Name)} 位置={e.GetPosition(Me)}")
+        Catch
+        End Try
         Try
             DragMove()
         Catch
