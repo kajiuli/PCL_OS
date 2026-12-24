@@ -1,4 +1,4 @@
-Imports Newtonsoft.Json.Linq
+﻿Imports Newtonsoft.Json.Linq
 
 ''' <summary>
 ''' GitHub App 的 Device Flow 登录：只验证身份与仓库权限，不涉及任何用户数据上传。
@@ -87,6 +87,7 @@ Friend Module ModGithub
 
             If GithubCheckDeveloper(token) Then
                 Settings.Set(DeveloperKey, True)
+                ModAfdian.RefreshSkin3DGate()
                 Hint($"{login} 已通过开发者验证", HintType.Green)
             Else
                 Settings.Set(DeveloperKey, False)
@@ -184,6 +185,7 @@ Friend Module ModGithub
         RunInThread(Sub()
                         If Not GithubCheckDeveloper(GithubToken) Then
                             Settings.Set(DeveloperKey, False)
+                            ModAfdian.RefreshSkin3DGate()
                         End If
                     End Sub)
     End Sub
@@ -191,6 +193,7 @@ Friend Module ModGithub
     Friend Sub GithubSignOut()
         Settings.Set(TokenKey, "")
         Settings.Set(DeveloperKey, False)
+        ModAfdian.RefreshSkin3DGate()
         Hint("已退出 GitHub 账号", HintType.Blue)
     End Sub
 

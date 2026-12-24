@@ -120,7 +120,7 @@ Friend Module ModAfdian
     End Sub
 
     ''' <summary>档位变了，顺手刷新启动页右侧 3D 模型显不显示（不用重启启动器）。</summary>
-    Private Sub RefreshSkin3DGate()
+    Friend Sub RefreshSkin3DGate()
         RunInUi(Sub()
                     Try
                         If FrmLaunchRight IsNot Nothing Then FrmLaunchRight.Skin3D.RefreshPlanGate()
@@ -281,6 +281,7 @@ Friend Module ModAfdian
                                             Settings.Set(OrderNoKey, OrderNo)
                                             Settings.Set("SecretAfdianPlanId", LastPlanId)
                                             Settings.Set(UnlockKey, True)
+                                            RefreshSkin3DGate()
                                             Hint("订单核对通过，主题颜色已解锁", HintType.Green)
                                         Case UnlockNotFound
                                             Hint("没找到这个订单号，检查一下有没有复制完整", HintType.Red)
@@ -343,6 +344,7 @@ Friend Module ModAfdian
         Settings.Set(OrderNoKey, "")
         Settings.Set("SecretAfdianPlanId", "")
         Settings.Set(UnlockKey, False)
+        RefreshSkin3DGate()
         Hint("已解除爱发电绑定", HintType.Blue)
     End Sub
 

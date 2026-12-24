@@ -438,6 +438,8 @@ Refresh:
         ModAfdian.AfdianSignOut()
         ModAfdian.DevPlanClear()
         ModGithub.GithubSignOut()
+        '开发者身份没了，左侧「开发者」菜单也要当场撤掉
+        FrmMain.RefreshDeveloperMenu()
         FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI)
     End Sub
 
