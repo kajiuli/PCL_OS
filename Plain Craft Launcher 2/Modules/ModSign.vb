@@ -300,6 +300,220 @@ Friend Module ModSign
     End Sub
 
     ''' <summary>证书是不是挂在硬件令牌上（YubiKey 的 PIV 证书走智能卡密钥库）。</summary>
+    '===== 混淆（ConfuserEx CLI）=====
+    Private Const ConfuserZipUrl As String = "https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
+    Private Const ConfuserZipUrlBackup As String = "https://gh-proxy.com/https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
+
+    Private Function GetConfuserDir() As String
+        Dim Base As String = ""
+        Try
+            Base = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+        Catch
+        End Try
+        If String.IsNullOrWhiteSpace(Base) Then Base = IO.Path.GetTempPath()
+        Return IO.Path.Combine(Base, "PCL", "ConfuserEx")
+    End Function
+
+    ''' <summary>确保本地有 ConfuserEx CLI，返回 Confuser.CLI.exe 路径；拿不到返回空串。</summary>
+    Private Function EnsureConfuser() As String
+        Dim Dir As String = GetConfuserDir()
+        Dim Cli As String = IO.Path.Combine(Dir, "Confuser.CLI.exe")
+        If IO.File.Exists(Cli) Then Return Cli
+        Dim ZipPath As String = IO.Path.Combine(IO.Path.GetTempPath(), "ConfuserEx-CLI.zip")
+        Dim Downloaded As Boolean = False
+        For Each Url As String In New String() {ConfuserZipUrl, ConfuserZipUrlBackup}
+            Try
+                RunInUi(Sub() Hint("正在下载 ConfuserEx（约 2 MB）…", HintType.Blue))
+                If IO.File.Exists(ZipPath) Then IO.File.Delete(ZipPath)
+                NetDownloadByLoader(Url, ZipPath)
+                If IO.File.Exists(ZipPath) AndAlso New IO.FileInfo(ZipPath).Length > 100000 Then
+                    Downloaded = True
+                    Exit For
+                End If
+            Catch ex As Exception
+                Logger.Warn(ex, "下载 ConfuserEx 失败：" & Url)
+            End Try
+        Next
+        If Not Downloaded Then Return ""
+        Try
+            IO.Directory.CreateDirectory(Dir)
+            System.IO.Compression.ZipFile.ExtractToDirectory(ZipPath, Dir)
+            If IO.File.Exists(Cli) Then Return Cli
+            '有些包里多套一层文件夹
+            For Each Found As String In IO.Directory.GetFiles(Dir, "Confuser.CLI.exe", IO.SearchOption.AllDirectories)
+                Return Found
+            Next
+            Return ""
+        Catch ex As Exception
+            Logger.Warn(ex, "解压 ConfuserEx 失败")
+            Return ""
+        End Try
+    End Function
+
+    ''' <summary>混淆一个 exe（原地替换）。返回空字符串表示成功。</summary>
+    Private Function ObfuscateFile(Target As String, Opt As MySignOptions) As String
+        Dim WorkDir As String = IO.Path.Combine(IO.Path.GetTempPath(), "PCL", "Obf_" & Guid.NewGuid().ToString("N").Substring(0, 8))
+        Try
+            Dim Cli As String = EnsureConfuser()
+            If Cli = "" Then
+                Return "下载 ConfuserEx 失败。可以手动把 ConfuserEx-CLI 解压到 " & GetConfuserDir() & " 后重试"
+            End If
+            Dim Protections As New List(Of String)
+            If Opt.ObfConstants Then Protections.Add("constants")
+            If Opt.ObfCtrlFlow Then Protections.Add("ctrl flow")
+            If Opt.ObfResources Then Protections.Add("resources")
+            If Opt.ObfAntiDebug Then Protections.Add("anti debug")
+            If Protections.Count = 0 Then Return "勾了加密，但一项都没选"
+
+            Dim OutDir As String = IO.Path.Combine(WorkDir, "out")
+            IO.Directory.CreateDirectory(OutDir)
+            Dim ProjPath As String = IO.Path.Combine(WorkDir, "confuse.crproj")
+            Dim Q As String = Chr(34)
+            Dim Xml As New Text.StringBuilder()
+            Xml.AppendLine("<project outputDir=" & Q & EscapeXml(OutDir) & Q & " baseDir=" & Q & EscapeXml(IO.Path.GetDirectoryName(Target)) & Q & " xmlns=" & Q & "http://confuser.codeplex.com" & Q & ">")
+            Xml.AppendLine("  <module path=" & Q & EscapeXml(IO.Path.GetFileName(Target)) & Q & " />")
+            Xml.AppendLine("  <rule pattern=" & Q & "true" & Q & " inherit=" & Q & "false" & Q & ">")
+            For Each Protection As String In Protections
+                Xml.AppendLine("    <protection id=" & Q & Protection & Q & " />")
+            Next
+            Xml.AppendLine("  </rule>")
+            Xml.AppendLine("</project>")
+            IO.File.WriteAllText(ProjPath, Xml.ToString(), Text.Encoding.UTF8)
+
+            Dim Log As New Text.StringBuilder()
+            Dim Start As New ProcessStartInfo(Cli) With {
+                .Arguments = "-n """ & ProjPath & """",
+                .WorkingDirectory = WorkDir,
+                .UseShellExecute = False,
+                .CreateNoWindow = True,
+                .RedirectStandardOutput = True,
+                .RedirectStandardError = True}
+            Using Proc As Process = Process.Start(Start)
+                AddHandler Proc.OutputDataReceived,
+                    Sub(Sender As Object, E As DataReceivedEventArgs)
+                        If E.Data IsNot Nothing Then Log.AppendLine(E.Data)
+                    End Sub
+                AddHandler Proc.ErrorDataReceived,
+                    Sub(Sender As Object, E As DataReceivedEventArgs)
+                        If E.Data IsNot Nothing Then Log.AppendLine(E.Data)
+                    End Sub
+                Proc.BeginOutputReadLine()
+                Proc.BeginErrorReadLine()
+                If Not Proc.WaitForExit(240000) Then
+                    Try
+                        Proc.Kill()
+                    Catch
+                    End Try
+                    Return "混淆超时（4 分钟），已中止"
+                End If
+                If Proc.ExitCode <> 0 Then
+                    Dim Tail As String = Log.ToString().Trim()
+                    If Tail.Length > 400 Then Tail = Tail.Substring(Tail.Length - 400)
+                    Return "ConfuserEx 报错：" & Tail
+                End If
+            End Using
+
+            Dim Produced As String = IO.Path.Combine(OutDir, IO.Path.GetFileName(Target))
+            If Not IO.File.Exists(Produced) Then Return "ConfuserEx 跑完了但没产出文件"
+            IO.File.Copy(Produced, Target, True)
+            Return ""
+        Catch ex As Exception
+            Return "混淆失败：" & ex.Message
+        Finally
+            Try
+                If IO.Directory.Exists(WorkDir) Then IO.Directory.Delete(WorkDir, True)
+            Catch
+            End Try
+        End Try
+    End Function
+
+    Private Function EscapeXml(Value As String) As String
+        If Value Is Nothing Then Return ""
+        Return Value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace(Chr(34), "&quot;")
+    End Function
+
+    ''' <summary>和 VaultDecode 对应的加密，用来把指纹存成常量。</summary>
+    Private Function VaultEncode(Plain As String) As String
+        Try
+            Using Aes As New Security.Cryptography.AesCryptoServiceProvider()
+                Aes.Mode = Security.Cryptography.CipherMode.CBC
+                Aes.Padding = Security.Cryptography.PaddingMode.PKCS7
+                Using Derive As New Security.Cryptography.SHA256Managed()
+                    Aes.Key = Derive.ComputeHash(Text.Encoding.UTF8.GetBytes(VaultSalt))
+                End Using
+                Dim FullIv As Byte()
+                Using Derive As New Security.Cryptography.SHA256Managed()
+                    FullIv = Derive.ComputeHash(Text.Encoding.UTF8.GetBytes(VaultSalt & "|iv"))
+                End Using
+                Dim IvBytes(15) As Byte
+                Array.Copy(FullIv, IvBytes, 16)
+                Aes.IV = IvBytes
+                Dim PlainBytes As Byte() = Text.Encoding.UTF8.GetBytes(Plain)
+                Using Transform As Security.Cryptography.ICryptoTransform = Aes.CreateEncryptor()
+                    Return Convert.ToBase64String(Transform.TransformFinalBlock(PlainBytes, 0, PlainBytes.Length))
+                End Using
+            End Using
+        Catch ex As Exception
+            Logger.Warn(ex, "加密指纹失败")
+            Return ""
+        End Try
+    End Function
+
+    Private Function HashHex(Algorithm As String, Bytes As Byte()) As String
+        Dim Hash As Byte()
+        Select Case Algorithm.ToLowerInvariant()
+            Case "md5"
+                Using Engine = Security.Cryptography.MD5.Create()
+                    Hash = Engine.ComputeHash(Bytes)
+                End Using
+            Case "sha1"
+                Using Engine = Security.Cryptography.SHA1.Create()
+                    Hash = Engine.ComputeHash(Bytes)
+                End Using
+            Case "sha256"
+                Using Engine = Security.Cryptography.SHA256.Create()
+                    Hash = Engine.ComputeHash(Bytes)
+                End Using
+            Case Else
+                Return ""
+        End Select
+        Return HexUpper(Hash)
+    End Function
+
+    ''' <summary>把这张证书的指纹输出成可以直接粘进 ModSign 的加密常量。</summary>
+    Private Sub ShowCertWhitelist(Cert As X509Certificate2)
+        Try
+            Dim Raw As Byte() = Cert.RawData
+            Dim Md5 As String = HashHex("md5", Raw)
+            Dim Sha1 As String = HashHex("sha1", Raw)
+            Dim Sha256 As String = HashHex("sha256", Raw)
+            Dim Text As New Text.StringBuilder()
+            Text.AppendLine("证书：" & Cert.GetNameInfo(X509NameType.SimpleName, False))
+            Text.AppendLine("签发者：" & Cert.GetNameInfo(X509NameType.SimpleName, True))
+            Text.AppendLine("序列号：" & Cert.SerialNumber)
+            Text.AppendLine("有效期：" & Cert.NotBefore.ToString("yyyy-MM-dd") & " ~ " & Cert.NotAfter.ToString("yyyy-MM-dd"))
+            Text.AppendLine()
+            Text.AppendLine("把下面三段替换进 Modules/ModSign.vb 的「内置信任数据」：")
+            Text.AppendLine()
+            Text.AppendLine("Private Const PinnedCertMd5Enc As String = """ & VaultEncode(Md5) & """")
+            Text.AppendLine("Private Const PinnedCertSha1Enc As String = """ & VaultEncode(Sha1) & """")
+            Text.AppendLine("Private Const PinnedCertSha256Enc As String = """ & VaultEncode(Sha256) & """")
+            Text.AppendLine()
+            If Cert.GetNameInfo(X509NameType.SimpleName, True).Trim() = TrustedRootSubject Then
+                Text.AppendLine("签发者是自家根证书，根证书那几条常量不用动。")
+            Else
+                Text.AppendLine("注意：签发者不是 " & TrustedRootSubject & "，根证书常量也要换（RootSha1Enc / RootSkiEnc）。")
+            End If
+            Text.AppendLine()
+            Text.AppendLine("（明文指纹）MD5 " & Md5 & vbCrLf & "SHA1 " & Sha1 & vbCrLf & "SHA256 " & Sha256)
+            Dim Result As String = Text.ToString()
+            ClipboardSet(Result, False)
+            MyMsgBox(Result, "白名单常量（已复制）", "确定")
+        Catch ex As Exception
+            Hint("输出白名单常量失败：" & ex.Message, HintType.Red)
+        End Try
+    End Sub
+
     Private Function IsTokenCert(Cert As X509Certificate2) As Boolean
         Try
             Dim Rsa As RSACryptoServiceProvider = TryCast(Cert.PrivateKey, RSACryptoServiceProvider)
