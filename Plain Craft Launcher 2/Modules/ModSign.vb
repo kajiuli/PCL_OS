@@ -41,100 +41,72 @@ Friend Module ModSign
         If Dialog.ShowDialog() <> True Then Return
         Dim Target As String = Dialog.FileName
 
-        '2. 证书来源：本机证书存储，或直接指定一个证书文件（.pfx / .p12）
-        Dim UseCertFile As Boolean = MyMsgBox(
-            "签名证书从哪里取？" & vbCrLf & vbCrLf &
-            "本机证书库：从「当前用户 → 个人」里选，YubiKey 走这条（推荐）" & vbCrLf &
-            "证书文件：直接挑一个 .pfx / .p12 文件，适合把签名证书放在别处或临时用",
-            "选择证书来源", "本机证书库", "证书文件") = 2
-
-        Dim Picked As X509Certificate2 = Nothing
-        Dim CertFilePath As String = ""
-        Dim CertFilePassword As String = ""
-
-        If UseCertFile Then
-            Dim FileDialog As New Microsoft.Win32.OpenFileDialog With {
-                .Title = "选择签名证书文件",
-                .Filter = "证书文件(*.pfx;*.p12)|*.pfx;*.p12|所有文件(*.*)|*.*",
-                .CheckFileExists = True
-            }
-            If FileDialog.ShowDialog() <> True Then Return
-            CertFilePath = FileDialog.FileName
-            CertFilePassword = MyMsgBoxInput("证书文件密码", "请输入这个证书文件的密码（没有密码就留空）。", "", Nothing, "密码不会写进日志")
-            Try
-                Picked = New X509Certificate2(CertFilePath, CertFilePassword, X509KeyStorageFlags.EphemeralKeySet)
-            Catch ex As Exception
-                Hint("读取证书文件失败（密码可能不对）：" & ex.Message, HintType.Red)
-                Return
-            End Try
-            If Not Picked.HasPrivateKey Then
-                Hint("这个证书文件里没有私钥，不能用来签名。", HintType.Red)
-                Return
-            End If
-            If Not IsCertFromOwnCa(Picked) Then
-                Hint("这张证书不是由 Kajiuli Root CA 签发的，启动器只会认自家 CA 的签名。", HintType.Red)
-                Return
-            End If
-            Settings.Set("SecretSignCertThumb", Picked.Thumbprint)
-        Else
-            '2a. 列证书：优先只列挂在硬件令牌上的（YubiKey 这类），一张都没有才退回普通证书
-            Dim Certs As New List(Of X509Certificate2)
-            Dim Store As New X509Store(StoreName.My, StoreLocation.CurrentUser)
-            Try
-                Store.Open(OpenFlags.ReadOnly)
-                For Each Item As X509Certificate2 In Store.Certificates
-                    If Item.HasPrivateKey AndAlso Item.NotAfter > DateTime.Now Then Certs.Add(Item)
-                Next
-            Catch ex As Exception
-                Hint("读取证书失败：" & ex.Message, HintType.Red)
-                Return
-            Finally
-                Store.Close()
-            End Try
-            '只留由自己这套 CA（Kajiuli Root CA）签发的证书，别家的证书一律不出现在列表里
-            Dim OwnCaCerts As New List(Of X509Certificate2)
-            For Each Item As X509Certificate2 In Certs
-                If IsCertFromOwnCa(Item) Then OwnCaCerts.Add(Item)
+        '2. 证书只从本机证书库取：必须是 Kajiuli Root CA 签发、私钥在 YubiKey 里的那张
+        '2a. 列证书：只收有效期内的、带私钥的、自家 CA 签发的；全程不碰私钥容器，免得提前弹系统选卡框
+        Dim Certs As New List(Of X509Certificate2)
+        Dim Store As New X509Store(StoreName.My, StoreLocation.CurrentUser)
+        Try
+            Store.Open(OpenFlags.ReadOnly)
+            For Each Item As X509Certificate2 In Store.Certificates
+                If Item.HasPrivateKey AndAlso Item.NotAfter > DateTime.Now Then Certs.Add(Item)
             Next
-            Certs = OwnCaCerts
+        Catch ex As Exception
+            Hint("读取证书失败：" & ex.Message, HintType.Red)
+            Return
+        Finally
+            Store.Close()
+        End Try
+        '只留由自己这套 CA（Kajiuli Root CA）签发的证书，别家的证书一律不出现在列表里
+        Dim OwnCaCerts As New List(Of X509Certificate2)
+        For Each Item As X509Certificate2 In Certs
+            If IsCertFromOwnCa(Item) Then OwnCaCerts.Add(Item)
+        Next
+        Certs = OwnCaCerts
 
-            Dim TokenCerts As New List(Of X509Certificate2)
-            For Each Item As X509Certificate2 In Certs
-                If IsTokenCert(Item) Then TokenCerts.Add(Item)
-            Next
-            If TokenCerts.Count > 0 Then Certs = TokenCerts
-            If Certs.Count = 0 Then
-                Hint("没找到可用的签名证书：签名必须用 Kajiuli Root CA 签发（certificate.crt 那套）的证书，并装进「当前用户 → 个人」证书存储（YubiKey 用 PIV 槽 9c）。", HintType.Red)
-                Return
-            End If
-
-            '2b. 选证书：默认选中上次用过的证书，找不到才退回第一张
-            Dim LastThumb As String = Settings.Get("SecretSignCertThumb")
-            Dim DefaultIndex As Integer = 0
-            If Not String.IsNullOrWhiteSpace(LastThumb) Then
-                For i = 0 To Certs.Count - 1
-                    If String.Equals(Certs(i).Thumbprint, LastThumb, StringComparison.OrdinalIgnoreCase) Then
-                        DefaultIndex = i
-                        Exit For
-                    End If
-                Next
-            End If
-            Dim Choices As New List(Of IMyRadio)
-            For i = 0 To Certs.Count - 1
-                Dim Item As X509Certificate2 = Certs(i)
-                Choices.Add(New MyRadioBox With {
-                    .Text = CertTitle(Item),
-                    .Checked = (i = DefaultIndex)
-                })
-            Next
-            Dim Selected As Integer? = MyMsgBoxSelect(Choices, "选择签名证书", "签名", "取消")
-            If Selected Is Nothing Then Return
-            Picked = Certs(Selected.Value)
-            '记住这次的选择，下次直接默认它
-            Settings.Set("SecretSignCertThumb", Picked.Thumbprint)
+        '注意：这里绝对不要为了"判断是不是硬件令牌"去读 PrivateKey / GetRSAPrivateKey()
+        '读私钥就等于打开密钥容器，YubiKey 这类会当场弹出系统"选择智能卡设备"框，用户根本没点签名
+        If Certs.Count = 0 Then
+            Hint("没找到可用的签名证书：签名必须用 Kajiuli Root CA 签发（certificate.crt 那套）的证书，并装进「当前用户 → 个人」证书存储（YubiKey 用 PIV 槽 9c）。", HintType.Red)
+            Return
         End If
 
+        '2b. 选证书：默认选中上次用过的证书，找不到才退回第一张
+        Dim LastThumb As String = Settings.Get("SecretSignCertThumb")
+        Dim DefaultIndex As Integer = 0
+        If Not String.IsNullOrWhiteSpace(LastThumb) Then
+            For i = 0 To Certs.Count - 1
+                If String.Equals(Certs(i).Thumbprint, LastThumb, StringComparison.OrdinalIgnoreCase) Then
+                    DefaultIndex = i
+                    Exit For
+                End If
+            Next
+        End If
+        Dim Choices As New List(Of IMyRadio)
+        For i = 0 To Certs.Count - 1
+            Dim Item As X509Certificate2 = Certs(i)
+            Choices.Add(New MyRadioBox With {
+                .Text = CertTitle(Item),
+                .Checked = (i = DefaultIndex)
+            })
+        Next
+        Dim Selected As Integer? = MyMsgBoxSelect(Choices, "选择签名证书", "签名", "取消")
+        If Selected Is Nothing Then Return
+        Dim Picked As X509Certificate2 = Certs(Selected.Value)
+        '记住这次的选择，下次直接默认它
+        Settings.Set("SecretSignCertThumb", Picked.Thumbprint)
+
         '3. 签名选项：改不改版本号、要不要加密
+        '上一步的选证书用的是自定义弹层（PushFrame 假模态），遮罩没撤干净会让接下来的窗口收不到点击
+        Try
+            If FrmMain IsNot Nothing Then
+                If FrmMain.PanMsg IsNot Nothing Then
+                    FrmMain.PanMsg.Children.Clear()
+                    FrmMain.PanMsg.Visibility = System.Windows.Visibility.Collapsed
+                End If
+                FrmMain.IsEnabled = True
+            End If
+        Catch
+        End Try
         Dim Opt As New MySignOptions(VersionBaseName)
         Try
             Opt.Owner = FrmMain
@@ -178,7 +150,7 @@ Friend Module ModSign
                 If Opt.Obfuscate Then
                     '混淆会破坏签名，所以先签一次确认证书和流程都没问题，签完自检再混淆
                     RunInUi(Sub() Hint("正在试签：" & Path.GetFileName(SignTarget), HintType.Blue))
-                    Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
+                    Result = SignOnce(SignTarget, Picked)
                     If Result = "" Then
                         Dim State As Integer = WinVerifyTrustFile(SignTarget)
                         If State <> 0 Then
@@ -200,8 +172,8 @@ Friend Module ModSign
                     Result = EmbedTamperMark(SignTarget)
                 End If
                 If Result = "" Then
-                    RunInUi(Sub() Hint("正在签名：" & Path.GetFileName(SignTarget), HintType.Blue))
-                    Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
+                    RunInUi(Sub() Hint("正在签名：" & Path.GetFileName(SignTarget) & "，请在系统弹框里插入 YubiKey 并输入 PIN", HintType.Blue))
+                    Result = SignOnce(SignTarget, Picked)
                 End If
                 RunInUi(
                     Sub()
@@ -212,7 +184,7 @@ Friend Module ModSign
                             Tip &= "）"
                             If IsCopy Then Tip &= "，原文件未改动"
                             Hint(Tip, HintType.Green)
-                            If Opt.ExportHash Then RunInThread(Sub() ShowCertWhitelist(Picked))
+                            If Opt.ExportHash Then ShowCertWhitelist(Picked) '剪贴板与提示框都必须在 UI 线程
                         Else
                             Hint("处理失败：" & Result, HintType.Red)
                         End If
@@ -220,9 +192,7 @@ Friend Module ModSign
             End Sub)
     End Sub
 
-    Private Function SignOnce(Target As String, UseCertFile As Boolean, Picked As X509Certificate2,
-                              CertFilePath As String, CertFilePassword As String) As String
-        If UseCertFile Then Return DoSign(Target, "", CertFilePath, CertFilePassword)
+    Private Function SignOnce(Target As String, Picked As X509Certificate2) As String
         Return DoSign(Target, Picked.Thumbprint)
     End Function
 
@@ -714,31 +684,6 @@ Friend Module ModSign
         End Try
     End Function
 
-    ''' <summary>证书是不是挂在硬件令牌上（YubiKey 的 PIV 证书走智能卡密钥库）。</summary>
-    Private Function IsTokenCert(Cert As X509Certificate2) As Boolean
-        Try
-            Dim Rsa As RSACryptoServiceProvider = TryCast(Cert.PrivateKey, RSACryptoServiceProvider)
-            If Rsa IsNot Nothing Then Return Rsa.CspKeyContainerInfo.HardwareDevice
-        Catch
-        End Try
-        Try
-            Dim Cng As RSACng = TryCast(Cert.GetRSAPrivateKey(), RSACng)
-            If Cng IsNot Nothing AndAlso IsSmartCardProvider(Cng.Key.Provider.Provider) Then Return True
-        Catch
-        End Try
-        Try
-            Dim Ec As ECDsaCng = TryCast(Cert.GetECDsaPrivateKey(), ECDsaCng)
-            If Ec IsNot Nothing AndAlso IsSmartCardProvider(Ec.Key.Provider.Provider) Then Return True
-        Catch
-        End Try
-        Return False
-    End Function
-
-    Private Function IsSmartCardProvider(Provider As String) As Boolean
-        If Provider Is Nothing Then Return False
-        Return Provider.IndexOf("Smart Card", StringComparison.OrdinalIgnoreCase) >= 0
-    End Function
-
     ''' <summary>证书在列表里显示的名字：名称 — 到期 — 指纹前 8 位。</summary>
     Private Function CertTitle(Cert As X509Certificate2) As String
         Dim Name As String = Cert.GetNameInfo(X509NameType.SimpleName, False)
@@ -749,7 +694,7 @@ Friend Module ModSign
     End Function
 
     ''' <summary>后台签名，成功返回空字符串，失败返回原因。</summary>
-    Private Function DoSign(Target As String, Thumbprint As String, Optional CertFilePath As String = "", Optional CertPassword As String = "") As String
+    Private Function DoSign(Target As String, Thumbprint As String) As String
         Dim ResultPath As String = Path.Combine(Path.GetTempPath(), "PCLSign_" & Guid.NewGuid().ToString("N") & ".txt")
         Dim ScriptPath As String = Path.Combine(Path.GetTempPath(), "PCLSign_" & Guid.NewGuid().ToString("N") & ".ps1")
         Try
@@ -757,14 +702,9 @@ Friend Module ModSign
             Script.AppendLine("$ErrorActionPreference = 'Stop'")
             Script.AppendLine("$out = '" & Escape(ResultPath) & "'")
             Script.AppendLine("try {")
-            If CertFilePath <> "" Then
-                '证书文件路径 + 密码只存在于这个临时脚本里，签完立刻删
-                Script.AppendLine("  $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2('" & Escape(CertFilePath) & "', '" & Escape(CertPassword) & "')")
-            Else
-                Script.AppendLine("  $cert = Get-Item -Path 'Cert:\CurrentUser\My\" & Escape(Thumbprint) & "'")
-            End If
+            Script.AppendLine("  $cert = Get-Item -Path 'Cert:\CurrentUser\My\" & Escape(Thumbprint) & "'")
             Script.AppendLine("  $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -TimestampServer '" & TimestampPrimary & "' -HashAlgorithm SHA256")
-            Script.AppendLine("  if ($r.Status -ne 'Valid') {")
+            Script.AppendLine("  if ($r.Status -ne 'Valid' -and $r.StatusMessage -match 'timestamp|Timestamp|时间戳|timeout|超时|0x80096005|0x800B0101') {")
             Script.AppendLine("    $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -TimestampServer '" & TimestampBackup & "' -HashAlgorithm SHA256")
             Script.AppendLine("  }")
             Script.AppendLine("  if ($r.Status -eq 'Valid') { 'OK' | Out-File -FilePath $out -Encoding UTF8 }")

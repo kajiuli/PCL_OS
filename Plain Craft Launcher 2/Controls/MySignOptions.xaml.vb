@@ -25,6 +25,15 @@ Public Class MySignOptions
         AddHandler ChkObfuscate.Change, AddressOf ChkObfuscate_Changed
         AddHandler BtnOk.Click, AddressOf BtnOk_Click
         AddHandler BtnCancel.Click, AddressOf BtnCancel_Click
+        '确保窗口显示时抢到输入焦点，否则点按钮没反应
+        AddHandler Me.Loaded,
+            Sub()
+                Try
+                    Activate()
+                    Focus()
+                Catch
+                End Try
+            End Sub
     End Sub
 
     Private Sub PanBack_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
@@ -46,12 +55,18 @@ Public Class MySignOptions
         PanObf.IsEnabled = ChkObfuscate.Checked
     End Sub
 
+    Private Sub ShowError(Message As String)
+        TxtError.Text = Message
+        TxtError.Visibility = System.Windows.Visibility.Visible
+    End Sub
+
     Private Sub BtnOk_Click(sender As Object, e As MouseButtonEventArgs)
+        TxtError.Visibility = System.Windows.Visibility.Collapsed
         ChangeVersion = ChkVersion.Checked
         If ChangeVersion Then
             Dim Value As String = If(TxtVersion.Text, "").Trim()
             If Not Regex.IsMatch(Value, "^\d+(\.\d+){0,3}(-[0-9A-Za-z\.]+)?$") Then
-                Hint("版本号只能由数字和点组成，例如 0.0.6 或 1.2.0", HintType.Red)
+                ShowError("版本号只能由数字和点组成，例如 0.0.6 或 1.2.0")
                 Return
             End If
             NewVersion = Value
@@ -64,7 +79,7 @@ Public Class MySignOptions
         AntiTamper = ChkAntiTamper.Checked
         ExportHash = ChkExportHash.Checked
         If Obfuscate AndAlso Not (ObfConstants OrElse ObfCtrlFlow OrElse ObfResources OrElse ObfAntiDebug) Then
-            Hint("勾了加密，但一项都没选。", HintType.Red)
+            ShowError("勾了加密，但一项都没选，至少要选一项。")
             Return
         End If
         DialogResult = True

@@ -30,6 +30,9 @@
             <my:MyCheckBox x:Name="ChkAntiTamper" Text="防篡改（写入文件指纹，签名前生效，和签名兼容）" Margin="0,16,0,0" />
             <my:MyCheckBox x:Name="ChkExportHash" Text="结束后显示这张证书的白名单常量（三哈希，用于写进内置校验）" Margin="0,16,0,0" />
 
+            <TextBlock x:Name="TxtError" FontSize="12" Foreground="#FFF23C3C" TextWrapping="Wrap"
+                       Margin="0,12,0,0" Visibility="Collapsed" />
+
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
                 <my:MyButton x:Name="BtnOk" Text="确定" ColorType="Highlight" Padding="13,0" MinWidth="100" Margin="12,0,0,0" />
                 <my:MyButton x:Name="BtnCancel" Text="取消" ColorType="Normal" Padding="13,0" MinWidth="100" Margin="12,0,0,0" />
