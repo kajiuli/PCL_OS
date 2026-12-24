@@ -95,8 +95,21 @@ jobs:
         run: |
           Invoke-WebRequest -Uri "https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip" -OutFile confuser.zip
           Expand-Archive confuser.zip -DestinationPath confuser -Force
+          $base = "${{ github.workspace }}\Plain Craft Launcher 2\bin"
+          if (-not (Test-Path "$base\Plain Craft Launcher OS.exe")) {
+            $base = "${{ github.workspace }}\Plain Craft Launcher 2\obj\Release"
+          }
+          Write-Host "混淆基目录: $base"
+          Write-Host "目录内 dll:"
+          Get-ChildItem $base -Filter *.dll | Select-Object -ExpandProperty Name
+          foreach ($dll in @("MeloongCore.dll", "MeloongCore.Wpf.dll", "PCLCS.dll")) {
+            if (Test-Path "$base\$dll") { continue }
+            foreach ($src in @("${{ github.workspace }}\Plain Craft Launcher 2\bin\$dll", "${{ github.workspace }}\PCLCS\bin\$dll")) {
+              if (Test-Path $src) { Copy-Item $src $base -Force; Write-Host "补齐 $dll"; break }
+            }
+          }
           $proj = @"
-          <project outputDir="${{ github.workspace }}\obf" baseDir="${{ github.workspace }}\Plain Craft Launcher 2\obj\Release" xmlns="http://confuser.codeplex.com">
+          <project outputDir="${{ github.workspace }}\obf" baseDir="$base" xmlns="http://confuser.codeplex.com">
             <rule pattern="true" preset="none" inherit="false">
               <protection id="constants" />
             </rule>
@@ -111,4 +124,4 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: PCL-OS ${{ env.describe }}
-          path: ${{ inputs.obfuscate && 'obf\Plain Craft Launcher OS.exe' || 'Plain Craft Launcher 2\obj\Release\Plain Craft Launcher OS.exe' }}
+          path: ${{ inputs.obfuscate && 'obf\Plain Craft Launcher OS.exe' || 'Plain Craft Launcher 2\bin\Plain Craft Launcher OS.exe' }}
