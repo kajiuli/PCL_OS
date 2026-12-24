@@ -168,8 +168,8 @@ Public Class MySkin3D
         Dim IsSlim As Boolean = IsSlimSkin(Normal)
 
         '区域顺序：前、后、左、右、顶、底
-        '头
-        AddPart(BodyGroup, 8, 8, 8, 0, 24, 0, 0, 32, BaseSource, OuterSource, Normal,
+        '头（叠加层在原图右侧 +32 处）
+        AddPart(BodyGroup, 8, 8, 8, 0, 24, 0, 32, 0, BaseSource, OuterSource, Normal,
                 Face(8, 8, 8, 8), Face(24, 8, 8, 8), Face(0, 8, 8, 8), Face(16, 8, 8, 8),
                 Face(8, 0, 8, 8), Face(16, 0, 8, 8))
         '身体
@@ -241,7 +241,7 @@ Public Class MySkin3D
                 For x As Integer = 0 To Area.Width - 1
                     Dim SX As Integer = Area.X + OX + x, SY As Integer = Area.Y + OY + y
                     If SX < 0 OrElse SY < 0 OrElse SX >= Bmp.Width OrElse SY >= Bmp.Height Then Continue For
-                    If Bmp.GetPixel(SX, SY).A >= 128 Then Return True
+                    If Bmp.GetPixel(SX, SY).A > 0 Then Return True
                 Next
             Next
         Next
@@ -256,13 +256,13 @@ Public Class MySkin3D
         Using g As System.Drawing.Graphics = System.Drawing.Graphics.FromImage(Layer)
             g.DrawImageUnscaled(Normal, 0, 0)
         End Using
-        '头（叠加层在 y+32）
-        PunchLayer(Layer, Normal, 0, 32, 8, 8, 8, 8)
-        PunchLayer(Layer, Normal, 0, 32, 24, 8, 8, 8)
-        PunchLayer(Layer, Normal, 0, 32, 0, 8, 8, 8)
-        PunchLayer(Layer, Normal, 0, 32, 16, 8, 8, 8)
-        PunchLayer(Layer, Normal, 0, 32, 8, 0, 8, 8)
-        PunchLayer(Layer, Normal, 0, 32, 16, 0, 8, 8)
+        '头（叠加层在 x+32）
+        PunchLayer(Layer, Normal, 32, 0, 8, 8, 8, 8)
+        PunchLayer(Layer, Normal, 32, 0, 24, 8, 8, 8)
+        PunchLayer(Layer, Normal, 32, 0, 0, 8, 8, 8)
+        PunchLayer(Layer, Normal, 32, 0, 16, 8, 8, 8)
+        PunchLayer(Layer, Normal, 32, 0, 8, 0, 8, 8)
+        PunchLayer(Layer, Normal, 32, 0, 16, 0, 8, 8)
         '身体（y+16）
         PunchLayer(Layer, Normal, 0, 16, 20, 20, 8, 12)
         PunchLayer(Layer, Normal, 0, 16, 32, 20, 8, 12)
@@ -311,12 +311,19 @@ Public Class MySkin3D
                 Dim DX As Integer = BX + OX + x, DY As Integer = BY + OY + y
                 If DX < 0 OrElse DY < 0 OrElse DX >= Layer.Width OrElse DY >= Layer.Height Then Continue For
                 Dim Top As System.Drawing.Color = Normal.GetPixel(DX, DY)
-                If Top.A >= 128 Then
+                Dim Bottom As System.Drawing.Color = Normal.GetPixel(BX + x, BY + y)
+                If Top.A = 0 Then
+                    '完全透明：直接填基础层颜色，外壳上这块就看不见
+                    Layer.SetPixel(DX, DY, System.Drawing.Color.FromArgb(255, Bottom.R, Bottom.G, Bottom.B))
+                ElseIf Top.A = 255 Then
                     Layer.SetPixel(DX, DY, System.Drawing.Color.FromArgb(255, Top.R, Top.G, Top.B))
                 Else
-                    '透明处填基础层同位置的像素，保证外壳和本体颜色一致
-                    Dim Bottom As System.Drawing.Color = Normal.GetPixel(BX + x, BY + y)
-                    Layer.SetPixel(DX, DY, System.Drawing.Color.FromArgb(255, Bottom.R, Bottom.G, Bottom.B))
+                    '半透明：跟基础层混色，避免把脸整个盖住
+                    Dim F As Integer = Top.A
+                    Layer.SetPixel(DX, DY, System.Drawing.Color.FromArgb(255,
+                        (Top.R * F + Bottom.R * (255 - F)) \ 255,
+                        (Top.G * F + Bottom.G * (255 - F)) \ 255,
+                        (Top.B * F + Bottom.B * (255 - F)) \ 255))
                 End If
             Next
         Next
