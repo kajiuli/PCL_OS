@@ -151,7 +151,7 @@ Public Class MySkin3D
         IsWalking = False
         SkinBitmap = Nothing
         BodyGroup.Children.Clear()
-        Visibility = Collapsed
+        Visibility = Visibility.Collapsed
     End Sub
 
     ''' <summary>开发者排查用：把控件当前拿到的皮肤原图存到桌面。</summary>
