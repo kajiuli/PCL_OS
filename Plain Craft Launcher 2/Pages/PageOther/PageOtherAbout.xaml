@@ -33,6 +33,16 @@
                     </Image>
                 </Grid>
             </local:MyCard>
+            <local:MyCard Margin="0,0,0,15" x:Name="CardDeveloper" Visibility="Collapsed" Title="开发者工具">
+                <StackPanel Orientation="Horizontal" Margin="21,40,21,16">
+                    <local:MyButton x:Name="BtnDeveloperDevPlan" Text="模拟档位" Height="34" Width="110" Margin="0,0,10,0"
+                                    ToolTip="选一个赞助档位来模拟，只解锁这个档位对应的主题" />
+                    <local:MyButton x:Name="BtnDeveloperSign" Text="签名启动器" Height="34" Width="110"
+                                    ToolTip="用本机的代码签名证书（YubiKey 等）给一个 exe 签名" />
+                    <local:MyButton x:Name="BtnDeveloperExportSkin" Text="导出当前皮肤" Height="34" Width="130" Margin="10,0,0,0"
+                                    ToolTip="把 3D 控件当前读到的皮肤原图存到桌面，方便排查贴图问题" />
+                </StackPanel>
+            </local:MyCard>
             <local:MyCard Margin="0,0,0,15" Title="特别鸣谢">
                 <Grid Margin="21,40,21,16">
                     <Grid.RowDefinitions>

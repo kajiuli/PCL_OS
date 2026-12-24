@@ -133,8 +133,6 @@
                         </Grid>
                         <StackPanel x:Name="PanLauncherAccount" Orientation="Horizontal" Margin="0,10,0,1" Visibility="Collapsed">
                             <TextBlock x:Name="LabLauncherAccount" VerticalAlignment="Center" Text="当前身份：爱发电赞助已解锁" Opacity="0.75" />
-                            <local:MyButton x:Name="BtnLauncherDevPlan" Text="模拟档位" Height="26" Width="90" Margin="10,0,0,0" Visibility="Collapsed" ToolTip="开发者专用：选一个档位，只解锁这个档位对应的主题" />
-                            <local:MyButton x:Name="BtnLauncherDevSign" Text="签名启动器" Height="26" Width="90" Margin="10,0,0,0" Visibility="Collapsed" ToolTip="开发者专用：用本机的代码签名证书（YubiKey 等）给一个 exe 签名" />
                             <local:MyButton x:Name="BtnLauncherSignOut" Text="退出登录" Height="26" Width="90" Margin="10,0,0,0" />
                         </StackPanel>
                         <local:MyCheckBox local:SettingService.Key="UiLauncherLogo" Text="打开启动器时显示 PCL 图标" Margin="-1,0,0,1" Height="22" />

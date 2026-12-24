@@ -146,6 +146,22 @@ Public Class MySkin3D
 
 #Region "建模"
 
+    ''' <summary>开发者排查用：把控件当前拿到的皮肤原图存到桌面。</summary>
+    Public Sub ExportSkin()
+        Try
+            If SkinBitmap Is Nothing OrElse SkinBitmap.Pic Is Nothing Then
+                Hint("还没加载皮肤", HintType.Red)
+                Return
+            End If
+            Dim SavePath As String = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "PCL皮肤原图.png")
+            SkinBitmap.Save(SavePath)
+            Hint("已导出皮肤原图：" & SavePath, HintType.Green)
+        Catch ex As Exception
+            Hint("导出皮肤失败：" & ex.Message, HintType.Red)
+        End Try
+    End Sub
+
     ''' <summary>
     ''' 重新建模。以皮肤像素为 1 单位，整体高 32 单位。
     ''' </summary>
@@ -551,6 +567,8 @@ Public Class MySkin3D
             .Stretch = Stretch.Fill,
             .TileMode = TileMode.None
         }
+        '关键：3D 贴图默认走双线性+多级纹理，64x64 缩到屏幕上半张脸时，眼睛这种 1~2 像素的细节会被糊平
+        RenderOptions.SetBitmapScalingMode(Brush, BitmapScalingMode.NearestNeighbor)
         Brush.Freeze()
         Dim Mesh As New MeshGeometry3D
         Dim Positions As New Point3DCollection
@@ -610,6 +628,7 @@ Public Class MySkin3D
             .Stretch = Stretch.Fill,
             .TileMode = TileMode.None
         }
+        RenderOptions.SetBitmapScalingMode(Brush, BitmapScalingMode.NearestNeighbor)
         Brush.Freeze()
         Dim Mesh As New MeshGeometry3D
         Mesh.Positions = New Point3DCollection From {P0, P1, P2, P3}

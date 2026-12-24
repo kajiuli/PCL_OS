@@ -5,6 +5,8 @@
 
         '重复加载部分
         PanBack.ScrollToHome()
+        '开发者工具：通过 GitHub 开发者验证后才显示
+        CardDeveloper.Visibility = If(ModGithub.GithubDeveloper, Visibility.Visible, Visibility.Collapsed)
 
         '非重复加载部分
         If IsLoaded Then Return
@@ -19,6 +21,25 @@
         LoadAfdianSponsors()
 
 
+    End Sub
+
+    '开发者：模拟赞助档位
+    Private Sub BtnDeveloperDevPlan_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnDeveloperDevPlan.Click
+        ModAfdian.DevPlanInteractive()
+    End Sub
+
+    '开发者：用本机证书给 exe 签名
+    Private Sub BtnDeveloperSign_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnDeveloperSign.Click
+        ModSign.SignInteractive()
+    End Sub
+
+    '开发者：导出当前 3D 控件读到的皮肤原图
+    Private Sub BtnDeveloperExportSkin_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnDeveloperExportSkin.Click
+        If FrmLaunchRight Is Nothing Then
+            Hint("启动页还没加载", HintType.Red)
+            Return
+        End If
+        FrmLaunchRight.Skin3D.ExportSkin()
     End Sub
 
     '赞助者条目：昵称与头像地址
