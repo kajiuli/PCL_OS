@@ -48,7 +48,9 @@ Friend Module ModSign
         Try
             Store.Open(OpenFlags.ReadOnly)
             For Each Item As X509Certificate2 In Store.Certificates
-                If Item.HasPrivateKey AndAlso Item.NotAfter > DateTime.Now Then Certs.Add(Item)
+                '只按"有没有私钥"筛：过期证书也列出来并标注，藏起来只会让人以为工具坏了
+                '（带时间戳的签名在证书过期后依然有效，时间戳能证明签署那一刻证书是有效的）
+                If Item.HasPrivateKey Then Certs.Add(Item)
             Next
         Catch ex As Exception
             Hint("读取证书失败：" & ex.Message, HintType.Red)
@@ -94,6 +96,9 @@ Friend Module ModSign
         Dim Picked As X509Certificate2 = Certs(Selected.Value)
         '记住这次的选择，下次直接默认它
         Settings.Set("SecretSignCertThumb", Picked.Thumbprint)
+        If Picked.NotAfter < DateTime.Now Then
+            Hint("这张证书已经过期（" & Picked.NotAfter.ToString("yyyy-MM-dd") & "）。签名仍然会成功、时间戳也有效，但如果启动器自己的自校验不放行，就要换一张新证书。", HintType.Red)
+        End If
 
         '3. 签名选项：改不改版本号、要不要加密
         '弹层自己会退场并移除，这里只保证主窗口处于可用状态（不要强拆子元素，那会打断它的退场动画）
@@ -691,7 +696,8 @@ Friend Module ModSign
         If Name Is Nothing OrElse Name = "" Then Name = Cert.Subject
         Dim Finger As String = If(Cert.Thumbprint, "")
         If Finger.Length > 8 Then Finger = Finger.Substring(0, 8)
-        Return Name & " — 到期 " & Cert.NotAfter.ToString("yyyy-MM-dd") & " — 指纹 " & Finger
+        Dim State As String = If(Cert.NotAfter < DateTime.Now, "（已过期，能用但建议换新）", "")
+        Return Name & " — 到期 " & Cert.NotAfter.ToString("yyyy-MM-dd") & State & " — 指纹 " & Finger
     End Function
 
     ''' <summary>后台签名，成功返回空字符串，失败返回原因。</summary>
