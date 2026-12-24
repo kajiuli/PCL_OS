@@ -59,6 +59,35 @@ Friend Module ModSecret
     Public ColorGray7 As New MyColor(240, 240, 240)
     Public ColorGray8 As New MyColor(245, 245, 245)
     Public ColorSemiTransparent As New MyColor(1, Color8)
+    ''' <summary>每个主题一套固定色板（Color1~8），不再在运行时按色相推算。</summary>
+    Private ReadOnly ThemePalettes As New System.Collections.Generic.Dictionary(Of Integer, String()) From {
+            {0, New String() {"#14304D", "#1D5AAE", "#2A6FD6", "#4B8CE0", "#8FBCF0", "#C6E4FF", "#E3F1FF", "#F2F8FF"}},
+            {1, New String() {"#374945", "#22C3A3", "#3CDDBC", "#67E4CB", "#A8F0E1", "#D8F8F2", "#E9FBF8", "#F2FDFB"}},
+            {2, New String() {"#3B483A", "#3ABA36", "#59CE55", "#80D97D", "#B5E9B3", "#DDF5DC", "#ECF9EB", "#F3FCF3"}},
+            {3, New String() {"#4B4435", "#D89B0E", "#F1B527", "#F4C557", "#F9DE9F", "#FCF0D4", "#FDF7E7", "#FEFAF1"}},
+            {4, New String() {"#443D39", "#9F603C", "#BD7951", "#CB9576", "#E2C4B2", "#F2E5DD", "#F8F1ED", "#FBF6F4"}},
+            {5, New String() {"#404040", "#737373", "#8C8C8C", "#A6A6A6", "#CCCCCC", "#E8E8E8", "#F2F2F2", "#F7F7F7"}},
+            {6, New String() {"#493740", "#C32273", "#DD3C8C", "#E467A6", "#F0A8CC", "#F8D8E8", "#FBE9F2", "#FDF2F7"}},
+            {7, New String() {"#3E3746", "#692AB2", "#823DD1", "#9D66DB", "#C8A9EB", "#E7D9F6", "#F2EAFA", "#F7F3FC"}},
+            {8, New String() {"#38494B", "#22C3CE", "#42D6E0", "#6EDFE7", "#ABEDF1", "#D8F7F9", "#E9FAFB", "#F2FCFD"}},
+            {9, New String() {"#4B4034", "#DA730B", "#F48C25", "#F6A655", "#FACC9E", "#FDE8D3", "#FEF2E7", "#FEF7F0"}},
+            {10, New String() {"#4A3636", "#CF1D17", "#E83730", "#ED635E", "#F5A6A3", "#FAD7D6", "#FCE9E8", "#FDF2F1"}},
+            {11, New String() {"#323F49", "#057CD1", "#1098F9", "#42ADFA", "#96D1FC", "#D1EBFE", "#E6F4FE", "#F0F9FF"}},
+            {15, New String() {"#333943", "#234EA4", "#2C62CE", "#5280DA", "#A1BAEB", "#D7E1F6", "#EAEFFB", "#F2F6FC"}},
+            {16, New String() {"#4B3E35", "#D45F11", "#EE792B", "#F2975A", "#F7C3A1", "#FCE4D5", "#FDF0E7", "#FEF6F1"}},
+            {17, New String() {"#4A3A3F", "#C43162", "#D4547E", "#DE7C9D", "#ECB2C5", "#F6DCE4", "#FAEBF0", "#FCF3F6"}},
+            {18, New String() {"#39433C", "#409C5B", "#55B973", "#79C891", "#B4E0C1", "#DEF1E4", "#EDF8F0", "#F4FBF6"}},
+            {19, New String() {"#403E37", "#8D793F", "#B0984F", "#C0AC72", "#DCD2B2", "#F0EBDE", "#F7F5ED", "#FAF9F4"}},
+            {20, New String() {"#3B3E40", "#566F81", "#6C899D", "#8BA1B1", "#BECBD4", "#E3E8EC", "#F0F3F5", "#F6F8F9"}},
+            {21, New String() {"#4D3D39", "#DC441E", "#E66747", "#EC8C74", "#F4BBAC", "#FADFD8", "#FCECE9", "#FDF4F2"}},
+            {22, New String() {"#3B4943", "#3BBA7F", "#5CCC98", "#83D8B0", "#B6E8D1", "#DDF4EA", "#ECF9F3", "#F3FBF8"}},
+            {23, New String() {"#433745", "#9A31AA", "#B745C9", "#C76DD5", "#DFADE7", "#F1DBF4", "#F7EBF9", "#FAF3FC"}},
+            {24, New String() {"#434546", "#76848F", "#929DA5", "#AEB6BC", "#CED3D7", "#E7EAEC", "#F1F2F4", "#F7F7F8"}},
+            {25, New String() {"#414243", "#737A82", "#8D939A", "#A9ADB2", "#CCCFD2", "#E7E9EA", "#F1F2F3", "#F7F7F8"}},
+            {26, New String() {"#404647", "#5E96A1", "#7EABB4", "#9FC0C6", "#C5D9DD", "#E4EDEF", "#EFF4F6", "#F5F9F9"}},
+            {27, New String() {"#474234", "#C19615", "#E7B623", "#ECC551", "#F4DF9E", "#FAF1D4", "#FCF7E8", "#FDFAF1"}},
+            {28, New String() {"#484135", "#C38A18", "#E5A62A", "#EAB957", "#F3D8A1", "#FAEED5", "#FCF6E8", "#FDF9F1"}}
+    }
 
     Public ThemeNow As Integer = -1
     Public ColorHue As Integer = 210, ColorSat As Integer = 85, ColorLightAdjust As Integer = 0, ColorHueTopbarDelta As OneOf(Of Integer, Integer()) = 0
@@ -69,18 +98,19 @@ Friend Module ModSecret
             If ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
             If NewTheme >= 0 Then ThemeNow = NewTheme
 
-            'Kajiuli 蓝白：直接给定色板，不再由色相推算
-            Color1 = New MyColor("#14304D")
-            Color2 = New MyColor("#1D5AAE")
-            Color3 = New MyColor("#2A6FD6")
-            Color4 = New MyColor("#4B8CE0")
-            Color5 = New MyColor("#8FBCF0")
-            Color6 = New MyColor("#C6E4FF")
-            Color7 = New MyColor("#E3F1FF")
-            Color8 = New MyColor("#F2F8FF")
-            ColorBg0 = New MyColor("#C6E4FF")
+            '按主题取固定色板；未登记的主题回落到默认蓝白
+            Dim Palette As String() = Nothing
+            If Not ThemePalettes.TryGetValue(ThemeNow, Palette) Then Palette = ThemePalettes(0)
+            Color1 = New MyColor(Palette(0))
+            Color2 = New MyColor(Palette(1))
+            Color3 = New MyColor(Palette(2))
+            Color4 = New MyColor(Palette(3))
+            Color5 = New MyColor(Palette(4))
+            Color6 = New MyColor(Palette(5))
+            Color7 = New MyColor(Palette(6))
+            Color8 = New MyColor(Palette(7))
+            ColorBg0 = New MyColor(Palette(5))
             ColorBg1 = New MyColor(190, Color7)
-
             ColorSemiTransparent = New MyColor(1, Color8)
             Application.Current.Resources("ColorBrush1") = New SolidColorBrush(Color1)
             Application.Current.Resources("ColorBrush2") = New SolidColorBrush(Color2)
@@ -160,9 +190,9 @@ Friend Module ModSecret
             '顶部条背景
             Dim Brush = New LinearGradientBrush With {.EndPoint = New Point(1, 0), .StartPoint = New Point(0, 0)}
             'Kajiuli 蓝白：顶栏浅色渐变
-            Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor("#EAF5FF")})
-            Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor("#F2F9FF")})
-            Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor("#F7FBFF")})
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor(Color7)})
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor(Color7 * 0.5 + Color8 * 0.5)})
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor(Color8)})
             FrmMain.PanTitle.Background = Brush
             FrmMain.PanTitle.Background.Freeze()
             '玻璃质感：卡片与面板半透明，露出模糊后的背景图
@@ -189,8 +219,8 @@ Friend Module ModSecret
                 FrmMain.PanForm.Background = New SolidColorBrush(New MyColor(GlassPanel))
             Else
                 Brush = New LinearGradientBrush With {.EndPoint = New Point(0, 1), .StartPoint = New Point(0, 0)}
-                Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor("#EAF5FF")})
-                Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor("#F7FBFF")})
+                Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor(Color7)})
+                Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor(Color8)})
                 FrmMain.PanForm.Background = Brush
             End If
             FrmMain.PanForm.Background.Freeze()
