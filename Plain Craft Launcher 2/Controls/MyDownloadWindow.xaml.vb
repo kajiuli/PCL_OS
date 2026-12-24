@@ -18,6 +18,8 @@ Public Class MyDownloadWindow
     Private _lastError As String = ""
     Private _canceled As Boolean = False
     Private _done As Boolean = False
+    Private _closed As Boolean = False
+    Private _lastReportTick As Integer
 
     Public ReadOnly Property SavedFilePath As String
         Get
@@ -46,6 +48,7 @@ Public Class MyDownloadWindow
         If expectedSize > 0 Then LabState.Text = "准备下载（共 " & ModIotaSync.FormatIotaSize(expectedSize) & "）" Else LabState.Text = "正在连接…"
         AddHandler BtnCancel.Click, AddressOf BtnCancel_Click
         AddHandler Loaded, AddressOf Window_Loaded
+        AddHandler Closing, AddressOf Window_Closing
     End Sub
 
     Private Sub PanBack_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
@@ -53,6 +56,17 @@ Public Class MyDownloadWindow
             DragMove()
         Catch
         End Try
+    End Sub
+
+    Private Sub Window_Closing(sender As Object, e As ComponentModel.CancelEventArgs)
+        _closed = True
+        If Not _done Then
+            '窗口被关掉时停掉后台下载，避免下载线程继续往临时文件里写
+            Try
+                CancelSource.Cancel()
+            Catch
+            End Try
+        End If
     End Sub
 
     Private Sub Window_Loaded(sender As Object, e As RoutedEventArgs)
@@ -85,7 +99,7 @@ Public Class MyDownloadWindow
                          For attempt = 1 To 3
                              token.ThrowIfCancellationRequested()
                              Try
-                                 DownloadOnce(target, temp, token)
+                                 DownloadOnce(temp, token)
                                  lastError = Nothing
                                  Exit For
                              Catch ex As OperationCanceledException
@@ -105,6 +119,7 @@ Public Class MyDownloadWindow
                          IO.File.Move(temp, target)
                          _savedPath = target
                          RunInUi(Sub()
+                                     If _closed Then Return
                                      _done = True
                                      BarProgress.IsIndeterminate = False
                                      BarProgress.Value = 100
@@ -115,6 +130,7 @@ Public Class MyDownloadWindow
                      Catch ex As OperationCanceledException
                          CleanTemp(temp)
                          RunInUi(Sub()
+                                     If _closed Then Return
                                      _canceled = True
                                      _done = True
                                      LabState.Text = "已取消下载"
@@ -125,6 +141,7 @@ Public Class MyDownloadWindow
                          Logger.Warn(ex, "下载启动器更新失败")
                          CleanTemp(temp)
                          RunInUi(Sub()
+                                     If _closed Then Return
                                      _lastError = ex.Message
                                      _done = True
                                      BarProgress.IsIndeterminate = False
@@ -136,13 +153,17 @@ Public Class MyDownloadWindow
                  End Sub)
     End Sub
 
-    Private Sub DownloadOnce(target As String, temp As String, token As CancellationToken)
+    Private Sub DownloadOnce(temp As String, token As CancellationToken)
         Using client As New HttpClient()
             client.Timeout = TimeSpan.FromMinutes(20)
             client.DefaultRequestHeaders.UserAgent.ParseAdd("PCL-OS/" & ModIotaSync.IotaLauncherVersion)
             Using response = client.GetAsync(DownloadUrl, HttpCompletionOption.ResponseHeadersRead, token).Result
                 response.EnsureSuccessStatusCode()
-                Dim total = If(ExpectedSize > 0, ExpectedSize, If(response.Content.Headers.ContentLength, 0))
+                Dim total As Long = If(ExpectedSize > 0, ExpectedSize, 0)
+                If total <= 0 Then
+                    Dim length = response.Content.Headers.ContentLength
+                    If length IsNot Nothing Then total = length.Value
+                End If
                 Using input = response.Content.ReadAsStreamAsync().Result
                     Using output As New IO.FileStream(temp, IO.FileMode.Create, IO.FileAccess.Write, IO.FileShare.None)
                         Dim buffer(65535) As Byte
@@ -163,7 +184,14 @@ Public Class MyDownloadWindow
     End Sub
 
     Private Sub ReportProgress(received As Long, total As Long, textOverride As String)
+        '每 64KB 就刷一次 UI 会把消息队列塞满，节流到 120ms 一次
+        If textOverride Is Nothing Then
+            Dim now = Environment.TickCount
+            If now - _lastReportTick < 120 AndAlso received > 0 Then Return
+            _lastReportTick = now
+        End If
         RunInUi(Sub()
+                    If _closed Then Return
                     If textOverride IsNot Nothing Then
                         LabState.Text = textOverride
                         BarProgress.IsIndeterminate = True
