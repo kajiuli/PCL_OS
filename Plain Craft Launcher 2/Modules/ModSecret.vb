@@ -198,19 +198,23 @@ Friend Module ModSecret
             Select Case ThemeNow
                 Case 24 '玻璃
                     GlassPanel = "#66FFFFFF"
+                    Application.Current.Resources("ColorBrushBackgroundTransparentSidebar") = New SolidColorBrush(New MyColor("#59FFFFFF"))
                     Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#8CFFFFFF"))
                     Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#B3FFFFFF"))
                 Case 25 '磨砂玻璃
                     GlassPanel = "#A6FFFFFF"
+                    Application.Current.Resources("ColorBrushBackgroundTransparentSidebar") = New SolidColorBrush(New MyColor("#A6FFFFFF"))
                     Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#CCFFFFFF"))
                     Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#D9FFFFFF"))
                 Case 26 '液态玻璃
                     GlassPanel = "#59FFFFFF"
+                    Application.Current.Resources("ColorBrushBackgroundTransparentSidebar") = New SolidColorBrush(New MyColor("#4DFFFFFF"))
                     Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#73FFFFFF"))
                     Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#CCFFFFFF"))
                 Case Else
                     Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#FCFFFFFF"))
                     Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#DCEBFB"))
+                    Application.Current.Resources("ColorBrushBackgroundTransparentSidebar") = New SolidColorBrush(New MyColor("#F1FFFFFF"))
             End Select
             '主页面背景
             If GlassPanel <> "" Then
