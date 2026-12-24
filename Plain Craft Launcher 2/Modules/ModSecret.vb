@@ -91,6 +91,10 @@ Friend Module ModSecret
 
     ''' <summary>当前主题是否是暗色（需要把中性色、卡片底色整套翻过来）。</summary>
     Friend ThemeIsDark As Boolean = False
+    ''' <summary>「跟随系统」的选项编号：不是一套独立色板，按系统深浅色套用亮色或深空黑。</summary>
+    Friend Const ThemeAutoId As Integer = 30
+    ''' <summary>深空黑（暗色）的主题编号。</summary>
+    Friend Const ThemeDarkId As Integer = 29
     Private ReadOnly DarkThemeIds As Integer() = {29}
     Private ReadOnly NeutralLight As String() = {"#31465C", "#5F7C99", "#7D95AB", "#A3B6C8", "#C9DFF5", "#E5F0FB", "#EEF6FF", "#F7FBFF"}
     Private ReadOnly NeutralDark As String() = {"#E6EDF6", "#93A6BF", "#A4B6CB", "#6B7F96", "#3A4A60", "#2C374A", "#232C3B", "#141A24"}
@@ -99,15 +103,19 @@ Friend Module ModSecret
     Public ColorHue As Integer = 210, ColorSat As Integer = 85, ColorLightAdjust As Integer = 0, ColorHueTopbarDelta As OneOf(Of Integer, Integer()) = 0
     Public ThemeDontClick As Integer = 0
 
-    Public Sub ThemeRefresh(Optional NewTheme As Integer = -1)
+    Public Sub ThemeRefresh(Optional NewTheme As Integer = -1, Optional Force As Boolean = False)
         Try
-            If ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
+            EnsureThemeWatch()
+            If Not Force AndAlso ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
             If NewTheme >= 0 Then ThemeNow = NewTheme
-            ThemeIsDark = Array.IndexOf(DarkThemeIds, ThemeNow) >= 0
+            '跟随系统时按系统深浅色走到亮色或深空黑，色板编号单独算，ThemeNow 保留用户的选择
+            Dim Effective As Integer = ThemeNow
+            If ThemeNow = ThemeAutoId Then Effective = If(SystemPrefersDark(), ThemeDarkId, 0)
+            ThemeIsDark = Array.IndexOf(DarkThemeIds, Effective) >= 0
 
             '按主题取固定色板；未登记的主题回落到默认蓝白
             Dim Palette As String() = Nothing
-            If Not ThemePalettes.TryGetValue(ThemeNow, Palette) Then Palette = ThemePalettes(0)
+            If Not ThemePalettes.TryGetValue(Effective, Palette) Then Palette = ThemePalettes(0)
             Color1 = New MyColor(Palette(0))
             Color2 = New MyColor(Palette(1))
             Color3 = New MyColor(Palette(2))
@@ -150,6 +158,38 @@ Friend Module ModSecret
             Logger.Error(ex, "刷新主题颜色失败", LogBehavior.Toast)
         End Try
     End Sub
+    ''' <summary>Windows 设置里的应用深浅色（个性化 → 颜色 → 选择默认应用模式）。</summary>
+    Friend Function SystemPrefersDark() As Boolean
+        Try
+            Using Key As Microsoft.Win32.RegistryKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+                If Key Is Nothing Then Return False
+                Dim Value As Object = Key.GetValue("AppsUseLightTheme")
+                If Value Is Nothing Then Return False
+                Return CInt(Value) = 0
+            End Using
+        Catch ex As Exception
+            Logger.Warn(ex, "读取系统深浅色失败")
+            Return False
+        End Try
+    End Function
+
+    Private ThemeWatchStarted As Boolean
+    ''' <summary>选了「跟随系统」才需要跟着系统实时切换，事件只挂一次。</summary>
+    Private Sub EnsureThemeWatch()
+        If ThemeWatchStarted Then Return
+        ThemeWatchStarted = True
+        Try
+            Dim Handler As Microsoft.Win32.UserPreferenceChangedEventHandler =
+                Sub(Sender As Object, Args As Microsoft.Win32.UserPreferenceChangedEventArgs)
+                    If ThemeNow <> ThemeAutoId Then Return
+                    RunInUi(Sub() ThemeRefresh(ThemeAutoId, Force:=True))
+                End Sub
+            AddHandler Microsoft.Win32.SystemEvents.UserPreferenceChanged, Handler
+        Catch ex As Exception
+            Logger.Warn(ex, "监听系统主题变化失败")
+        End Try
+    End Sub
+
     ''' <summary>
     ''' 用户切换主题时的入口：先应用配色，玻璃系主题顺手把窗口不透明度与背景模糊调到配套值。
     ''' 只有用户主动切换才会走到这里，启动时恢复主题不会覆盖手动调好的透明度。

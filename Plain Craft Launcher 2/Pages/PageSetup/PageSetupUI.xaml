@@ -120,6 +120,8 @@
                                               Grid.Column="1" Grid.Row="5" Text="秋仪金" x:Name="RadioLauncherTheme28" IsEnabled="False" ToolTip="赞助专属，购买「秋仪金」皮肤后解锁：秋天的金黄" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="29" 
                                               Grid.Column="3" Grid.Row="5" Text="深空黑" x:Name="RadioLauncherTheme29" ToolTip="暗色：深底亮字，夜里看不刺眼" Margin="0,0,8,10" />
+                            <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="30" 
+                                              Grid.Column="4" Grid.Row="5" Text="跟随系统" x:Name="RadioLauncherTheme30" ToolTip="系统是暗色就用深空黑，亮色用纪莳蓝" Margin="0,0,8,10" />
                             <Border x:Name="PanLauncherHide" Grid.RowSpan="6" Grid.ColumnSpan="6" Background="{DynamicResource ColorBrushUnlockMask}" CornerRadius="8" Visibility="Collapsed" Margin="-4,-24,-4,0">
                                 <StackPanel Margin="14,10" VerticalAlignment="Center">
                                     <TextBlock TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"
