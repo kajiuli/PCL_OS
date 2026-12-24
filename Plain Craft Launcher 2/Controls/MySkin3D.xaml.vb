@@ -11,6 +11,7 @@ Public Class MySkin3D
     Private _Loader As LoaderTask(Of (String, String), String)
     Private SkinBitmap As MyBitmap
     Private RootGroup As New Model3DGroup
+    Private YawGroup As New Model3DGroup
     Private BodyGroup As New Model3DGroup
     Private R_ArmGroup As New Model3DGroup
     Private L_ArmGroup As New Model3DGroup
@@ -45,18 +46,21 @@ Public Class MySkin3D
         Dim LLegTransform As New Transform3DGroup
         LLegTransform.Children.Add(New RotateTransform3D(L_LegRotation, 0, 12, 0))
         L_LegGroup.Transform = LLegTransform
-        RootGroup.Children.Add(BodyGroup)
-        RootGroup.Children.Add(R_ArmGroup)
-        RootGroup.Children.Add(L_ArmGroup)
-        RootGroup.Children.Add(R_LegGroup)
-        RootGroup.Children.Add(L_LegGroup)
+        YawGroup.Children.Add(BodyGroup)
+        YawGroup.Children.Add(R_ArmGroup)
+        YawGroup.Children.Add(L_ArmGroup)
+        YawGroup.Children.Add(R_LegGroup)
+        YawGroup.Children.Add(L_LegGroup)
+        '略微侧转，避免完全正对镜头
+        YawGroup.Transform = New RotateTransform3D(New AxisAngleRotation3D(New Vector3D(0, 1, 0), -24), 0, 16, 0)
+        RootGroup.Children.Add(YawGroup)
         Dim Model As New ModelVisual3D With {.Content = RootGroup}
         View.Children.Add(Model)
         '相机
         View.Camera = New PerspectiveCamera With {
             .FieldOfView = 32,
-            .Position = New Point3D(0, 19, 66),
-            .LookDirection = New Vector3D(0, -5, -66),
+            .Position = New Point3D(0, 16, 50),
+            .LookDirection = New Vector3D(0, 0, -50),
             .UpDirection = New Vector3D(0, 1, 0),
             .NearPlaneDistance = 5,
             .FarPlaneDistance = 400
@@ -71,11 +75,11 @@ Public Class MySkin3D
         If Source Is Nothing Then Return
         _Loader = Source
         AddHandler _Loader.OnStateChangedThread, AddressOf LoaderStateChanged
-        If _Loader.State = LoadState.Finished Then RunInUi(Sub() LoadSkin())
+        If _Loader.State = LoadState.Finished Then RunInUi(Sub() Load())
     End Sub
 
     Private Sub LoaderStateChanged(Target As LoaderBase, NewState As LoadState, OldState As LoadState)
-        If NewState = LoadState.Finished Then RunInUi(Sub() LoadSkin())
+        If NewState = LoadState.Finished Then RunInUi(Sub() Load())
     End Sub
 
     ''' <summary>
@@ -91,8 +95,12 @@ Public Class MySkin3D
         End Try
     End Sub
 
-    Private Sub LoadSkin()
+    ''' <summary>
+    ''' 按当前加载器的输出建模。loader 完成或页面刷新显示时调用。
+    ''' </summary>
+    Public Sub Load()
         If _Loader Is Nothing Then Return
+        If _Loader.State <> LoadState.Finished Then Return
         LoadFromAddress(_Loader.Output)
     End Sub
 
