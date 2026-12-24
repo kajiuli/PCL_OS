@@ -223,9 +223,31 @@ Public Class MySkin3D
                         Top As Int32Rect, Bottom As Int32Rect)
         AddBox(Target, BaseSource, W, H, D, CX, BottomY, CZ, Front, Back, LeftFace, RightFace, Top, Bottom)
         If Not AnyOpaque(CheckBmp, OX, OY, Front, Back, LeftFace, RightFace, Top, Bottom) Then Return
-        AddBox(Target, OuterSource, W + Bulge, H + Bulge, D + Bulge, CX, BottomY - Bulge / 2, CZ,
-               Offset(Front, OX, OY), Offset(Back, OX, OY), Offset(LeftFace, OX, OY), Offset(RightFace, OX, OY),
-               Offset(Top, OX, OY), Offset(Bottom, OX, OY))
+        If AllOpaque(CheckBmp, OX, OY, Front, Back, LeftFace, RightFace, Top, Bottom) Then
+            '叠加层整块都有内容（外套、裤子）：直接套一个外壳，看得见厚度
+            AddBox(Target, OuterSource, W + Bulge, H + Bulge, D + Bulge, CX, BottomY - Bulge / 2, CZ,
+                   Offset(Front, OX, OY), Offset(Back, OX, OY), Offset(LeftFace, OX, OY), Offset(RightFace, OX, OY),
+                   Offset(Top, OX, OY), Offset(Bottom, OX, OY))
+            Return
+        End If
+        '叠加层有透明处（头发、刘海、衣服破洞）：逐像素镂空，只画有像素的地方
+        Dim B As Double = Bulge
+        Dim W2 As Double = W + B, H2 As Double = H + B, D2 As Double = D + B
+        Dim X0 As Double = CX - W2 / 2, X1 As Double = CX + W2 / 2
+        Dim Y0 As Double = BottomY - B / 2, Y1 As Double = Y0 + H2
+        Dim Z0 As Double = CZ - D2 / 2, Z1 As Double = CZ + D2 / 2
+        AddShellFace(Target, OuterSource, CheckBmp, Front, OX, OY,
+                     New Point3D(X0, Y0, Z1), New Point3D(X1, Y0, Z1), New Point3D(X1, Y1, Z1), New Point3D(X0, Y1, Z1))
+        AddShellFace(Target, OuterSource, CheckBmp, Back, OX, OY,
+                     New Point3D(X1, Y0, Z0), New Point3D(X0, Y0, Z0), New Point3D(X0, Y1, Z0), New Point3D(X1, Y1, Z0))
+        AddShellFace(Target, OuterSource, CheckBmp, RightFace, OX, OY,
+                     New Point3D(X1, Y0, Z1), New Point3D(X1, Y0, Z0), New Point3D(X1, Y1, Z0), New Point3D(X1, Y1, Z1))
+        AddShellFace(Target, OuterSource, CheckBmp, LeftFace, OX, OY,
+                     New Point3D(X0, Y0, Z0), New Point3D(X0, Y0, Z1), New Point3D(X0, Y1, Z1), New Point3D(X0, Y1, Z0))
+        AddShellFace(Target, OuterSource, CheckBmp, Top, OX, OY,
+                     New Point3D(X0, Y1, Z1), New Point3D(X1, Y1, Z1), New Point3D(X1, Y1, Z0), New Point3D(X0, Y1, Z0))
+        AddShellFace(Target, OuterSource, CheckBmp, Bottom, OX, OY,
+                     New Point3D(X0, Y0, Z0), New Point3D(X1, Y0, Z0), New Point3D(X1, Y0, Z1), New Point3D(X0, Y0, Z1))
     End Sub
 
     Private Function Offset(Area As Int32Rect, OX As Integer, OY As Integer) As Int32Rect
@@ -241,11 +263,27 @@ Public Class MySkin3D
                 For x As Integer = 0 To Area.Width - 1
                     Dim SX As Integer = Area.X + OX + x, SY As Integer = Area.Y + OY + y
                     If SX < 0 OrElse SY < 0 OrElse SX >= Bmp.Width OrElse SY >= Bmp.Height Then Continue For
-                    If Bmp.GetPixel(SX, SY).A > 0 Then Return True
+                    If Bmp.GetPixel(SX, SY).A >= 32 Then Return True
                 Next
             Next
         Next
         Return False
+    End Function
+
+    ''' <summary>
+    ''' 检查这一组叠加层区域是否每个像素都有内容（外套、裤子这类整块不透明的）。
+    ''' </summary>
+    Private Function AllOpaque(Bmp As System.Drawing.Bitmap, OX As Integer, OY As Integer, ParamArray Rects As Int32Rect()) As Boolean
+        For Each Area As Int32Rect In Rects
+            For y As Integer = 0 To Area.Height - 1
+                For x As Integer = 0 To Area.Width - 1
+                    Dim SX As Integer = Area.X + OX + x, SY As Integer = Area.Y + OY + y
+                    If SX < 0 OrElse SY < 0 OrElse SX >= Bmp.Width OrElse SY >= Bmp.Height Then Return False
+                    If Bmp.GetPixel(SX, SY).A < 32 Then Return False
+                Next
+            Next
+        Next
+        Return True
     End Function
 
     ''' <summary>
@@ -425,6 +463,66 @@ Public Class MySkin3D
         AddQuad(Parent, Source, Bottom,
                 New Point3D(X0, Y0, Z0), New Point3D(X1, Y0, Z0), New Point3D(X1, Y0, Z1), New Point3D(X0, Y0, Z1))
     End Sub
+
+    ''' <summary>
+    ''' 逐像素铺一个外壳面：只为叠加层有像素的格子生成小四边形，形成真实镂空轮廓。
+    ''' </summary>
+    Private Sub AddShellFace(Parent As Model3DGroup, Source As BitmapSource, Chk As System.Drawing.Bitmap,
+                             Area As Int32Rect, OX As Integer, OY As Integer,
+                             P0 As Point3D, P1 As Point3D, P2 As Point3D, P3 As Point3D)
+        Dim CropX As Integer = Math.Max(0, Math.Min((Area.X + OX) * TexScale, Source.PixelWidth - 1))
+        Dim CropY As Integer = Math.Max(0, Math.Min((Area.Y + OY) * TexScale, Source.PixelHeight - 1))
+        Dim CropW As Integer = Math.Max(1, Math.Min(Area.Width * TexScale, Source.PixelWidth - CropX))
+        Dim CropH As Integer = Math.Max(1, Math.Min(Area.Height * TexScale, Source.PixelHeight - CropY))
+        Dim Brush As New ImageBrush(New CroppedBitmap(Source, New Int32Rect(CropX, CropY, CropW, CropH))) With {
+            .Stretch = Stretch.Fill,
+            .TileMode = TileMode.None
+        }
+        Brush.Freeze()
+        Dim Mesh As New MeshGeometry3D
+        Dim Positions As New Point3DCollection
+        Dim Uvs As New PointCollection
+        Dim Indices As New Int32Collection
+        For py As Integer = 0 To Area.Height - 1
+            For px As Integer = 0 To Area.Width - 1
+                Dim SX As Integer = Area.X + OX + px, SY As Integer = Area.Y + OY + py
+                If SX < 0 OrElse SY < 0 OrElse SX >= Chk.Width OrElse SY >= Chk.Height Then Continue For
+                If Chk.GetPixel(SX, SY).A < 32 Then Continue For
+                Dim U0 As Double = px / Area.Width, U1 As Double = (px + 1) / Area.Width
+                Dim V0 As Double = 1 - (py + 1) / Area.Height, V1 As Double = 1 - py / Area.Height
+                Dim Base As Integer = Positions.Count
+                Positions.Add(At(P0, P1, P2, P3, U0, V0))
+                Positions.Add(At(P0, P1, P2, P3, U1, V0))
+                Positions.Add(At(P0, P1, P2, P3, U1, V1))
+                Positions.Add(At(P0, P1, P2, P3, U0, V1))
+                Uvs.Add(New Point(U0, 1 - V0))
+                Uvs.Add(New Point(U1, 1 - V0))
+                Uvs.Add(New Point(U1, 1 - V1))
+                Uvs.Add(New Point(U0, 1 - V1))
+                Indices.Add(Base) : Indices.Add(Base + 1) : Indices.Add(Base + 2)
+                Indices.Add(Base) : Indices.Add(Base + 2) : Indices.Add(Base + 3)
+            Next
+        Next
+        If Positions.Count = 0 Then Return
+        Mesh.Positions = Positions
+        Mesh.TextureCoordinates = Uvs
+        Mesh.TriangleIndices = Indices
+        Dim Material As New DiffuseMaterial(Brush)
+        Parent.Children.Add(New GeometryModel3D(Mesh, Material) With {.BackMaterial = Material})
+    End Sub
+
+    ''' <summary>
+    ''' 取面上 (u,v) 处的点：P0 左下、P1 右下、P2 右上、P3 左上。
+    ''' </summary>
+    Private Function At(P0 As Point3D, P1 As Point3D, P2 As Point3D, P3 As Point3D, U As Double, V As Double) As Point3D
+        Dim BX As Double = P0.X * (1 - U) + P1.X * U
+        Dim BY As Double = P0.Y * (1 - U) + P1.Y * U
+        Dim BZ As Double = P0.Z * (1 - U) + P1.Z * U
+        Dim TX As Double = P3.X * (1 - U) + P2.X * U
+        Dim TY As Double = P3.Y * (1 - U) + P2.Y * U
+        Dim TZ As Double = P3.Z * (1 - U) + P2.Z * U
+        Return New Point3D(BX * V + TX * (1 - V), BY * V + TY * (1 - V), BZ * V + TZ * (1 - V))
+    End Function
 
     ''' <summary>
     ''' 用裁剪出的单一面贴图铺一个四边形：贴图本身就是这一面，不再依赖 Viewbox。
