@@ -54,9 +54,16 @@ jobs:
           (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "")', 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "${{ secrets.CLIENT_ID }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
           (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")', 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "${{ secrets.CURSEFORGE_API_KEY }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
           (gc "Plain Craft Launcher 2\Modules\Base\ModBase.vb") -replace 'Public Const CommitHash As String = ""', 'Public Const CommitHash As String = "${{ github.sha }}"' | Out-File "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
-          if ("${{ inputs.version }}" -ne "") {
-            (gc "Plain Craft Launcher 2\My Project\AssemblyInfo.vb") -replace '<Assembly: AssemblyVersion\(".*"\)>', '<Assembly: AssemblyVersion("${{ inputs.version }}")>' -replace '<Assembly: AssemblyFileVersion\(".*"\)>', '<Assembly: AssemblyFileVersion("${{ inputs.version }}")>' | Out-File "Plain Craft Launcher 2\My Project\AssemblyInfo.vb" -Encoding utf8
-            Write-Host "版本号已注入：${{ inputs.version }}"
+          $ver = "${{ inputs.version }}".Trim()
+          if ($ver -eq "" -and "${{ github.ref_type }}" -eq "tag") {
+            $ver = "${{ github.ref_name }}"
+            if ($ver -match "\d+(\.\d+){1,3}") { $ver = $Matches[0] }
+          }
+          if ($ver -ne "") {
+            (gc "Plain Craft Launcher 2\My Project\AssemblyInfo.vb") -replace '<Assembly: AssemblyVersion\(".*?"\)>', "<Assembly: AssemblyVersion(`"$ver`")>" -replace '<Assembly: AssemblyFileVersion\(".*?"\)>', "<Assembly: AssemblyFileVersion(`"$ver`")>" | Out-File "Plain Craft Launcher 2\My Project\AssemblyInfo.vb" -Encoding utf8
+            Write-Host "版本号已注入：$ver"
+          } else {
+            Write-Host "未指定版本号，沿用代码里的默认值 0.0.6"
           }
 
       - name: Restore NuGet Packages
