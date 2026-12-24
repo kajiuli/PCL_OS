@@ -312,6 +312,7 @@ Public Class FormMain
     Private Sub FormMain_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         ApplicationStartTick = GetTimeMs()
         RefreshDeveloperMenu()
+        ModAfdian.MarkActiveToday()
         Handle = New WindowInteropHelper(Me).Handle
         RunInNewThread(AddressOf CheckIotaLauncherUpdate, "Iota Launcher Update")
         '读取设置

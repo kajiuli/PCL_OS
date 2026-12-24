@@ -48,6 +48,8 @@ Public Class Settings
         New Setting("SecretGithubDeveloper", False, Source:=Sources.Registry, Encrypted:=True), 'GitHub 开发者标记
         New Setting("SecretDevPlanId", "", Source:=Sources.Registry, Encrypted:=True), '开发者模拟的赞助档位
         New Setting("SecretSignCertThumb", "", Source:=Sources.Registry, Encrypted:=True), '上次签名用的证书指纹，下次默认选中它
+        New Setting("SecretAfdianEverSponsored", False, Source:=Sources.Registry, Encrypted:=True), '曾经赞助过（任何档位，永久保留铁杆粉）
+        New Setting("SecretActiveDays", "", Source:=Sources.Registry, Encrypted:=True), '最近 30 天里用过启动器的日期，逗号分隔 yyyyMMdd
         New Setting("SecretThemeUnlocked", "", Source:=Sources.Registry, Encrypted:=True), '已通过游戏内条件解锁的隐藏主题（逗号分隔的主题编号）
         New Setting("SystemSystemActivity", 0),
         New Setting("SystemSystemTelemetry", True, Source:=Sources.Registry),

@@ -34,11 +34,13 @@
         Else
             PanLauncherAccount.Visibility = Visibility.Collapsed
         End If
-        '活跃橙：开发者身份直接可用
-        RadioLauncherTheme9.IsEnabled = ModGithub.GithubDeveloper
+        '活跃橙：看最近 30 天的活跃天数，开发者身份也放行（方便自己试）
+        RadioLauncherTheme9.IsEnabled = ModAfdian.ActiveThemeUnlocked
         RadioLauncherTheme9.ToolTip = If(ModGithub.GithubDeveloper,
                                           "开发者验证已通过，可以直接选",
-                                          "开发者专属，通过「我是开发者」登录后解锁")
+                                          If(ModAfdian.ActiveThemeUnlocked,
+                                             "已解锁，可以直接选",
+                                             $"活跃度不够：最近 30 天里用满 {ModAfdian.ActiveDaysRequired} 天就能解锁（当前 {ModAfdian.ActiveDays} 天）"))
         '赞助主题按档位逐个放行
         RadioLauncherTheme25.IsEnabled = UnlockedThemes.Contains(25)
         RadioLauncherTheme25.ToolTip = If(RadioLauncherTheme25.IsEnabled, "已解锁，可以直接选", "咖啡档 ¥21.00 解锁：雾面玻璃，配合背景模糊")
@@ -59,8 +61,12 @@
         Dim BySpent14 As Boolean = UnlockedThemes.Contains(14)
         Dim SpentTip As String = If(ModAfdian.DonationUnlocked, "爱发电赞助已解锁", "开发者身份已解锁")
 
-        RadioLauncherTheme6.IsEnabled = BySpent6 OrElse ThemeCheckOne(6)
-        RadioLauncherTheme6.ToolTip = If(ThemeCheckOne(6), "99 次重逢的喜悦", If(BySpent6, SpentTip, "99 次重逢的喜悦"))
+        '铁杆粉：只要赞助过（任何档位，过期也算）就永久保留
+        Dim BySponsor6 As Boolean = BySpent6 OrElse ModAfdian.EverSponsored
+        RadioLauncherTheme6.IsEnabled = BySponsor6 OrElse ThemeCheckOne(6)
+        RadioLauncherTheme6.ToolTip = If(ThemeCheckOne(6), "99 次重逢的喜悦",
+                                         If(ModAfdian.EverSponsored, "感谢你曾经赞助过 PCL OS，已永久解锁",
+                                            If(BySpent6, SpentTip, "99 次重逢的喜悦")))
         RadioLauncherTheme7.IsEnabled = BySpent7 OrElse ThemeCheckOne(7)
         RadioLauncherTheme7.ToolTip = If(ThemeCheckOne(7), "072 101 108 112 032 068 101 118 032 048 046 052 046 052", If(BySpent7, SpentTip, "072 101 108 112 032 068 101 118 032 048 046 052 046 052"))
         RadioLauncherTheme10.IsEnabled = BySpent10 OrElse ThemeCheckOne(10)
@@ -81,8 +87,8 @@
         If (CurrentTheme >= 25 AndAlso CurrentTheme <= 28) AndAlso Not UnlockedThemes.Contains(CurrentTheme) Then
             Settings.Set("UiLauncherTheme", 0)
         End If
-        '活跃橙只看开发者身份，赞助掉了也别留着
-        If CurrentTheme = 9 AndAlso Not ModGithub.GithubDeveloper Then
+        '活跃橙只看活跃度（含开发者放行），活跃度不够就别留着
+        If CurrentTheme = 9 AndAlso Not ModAfdian.ActiveThemeUnlocked Then
             Settings.Set("UiLauncherTheme", 0)
         End If
         If ThemeDontClick <> 0 Then

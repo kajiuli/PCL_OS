@@ -68,6 +68,64 @@ Friend Module ModAfdian
         End Get
     End Property
 
+    ''' <summary>只要赞助过一次（任何档位、是否过期）就永久为真，用来放行铁杆粉。</summary>
+    Friend ReadOnly Property EverSponsored As Boolean
+        Get
+            Return Settings.Get(Of Boolean)("SecretAfdianEverSponsored")
+        End Get
+    End Property
+
+    ''' <summary>活跃橙需要最近 30 天里用满这么多天。</summary>
+    Friend Const ActiveDaysRequired As Integer = 20
+    Private Const ActiveDaysKey As String = "SecretActiveDays"
+
+    ''' <summary>记下今天用过启动器，只保留最近 30 天的记录。</summary>
+    Friend Sub MarkActiveToday()
+        Try
+            Dim Today As String = Date.Now.ToString("yyyyMMdd")
+            Dim Kept As New List(Of String)
+            For Each Item As String In RecentActiveDayList()
+                Kept.Add(Item)
+            Next
+            If Not Kept.Contains(Today) Then Kept.Add(Today)
+            Settings.Set(ActiveDaysKey, String.Join(",", Kept))
+        Catch ex As Exception
+            Logger.Warn(ex, "记录活跃天数失败")
+        End Try
+    End Sub
+
+    ''' <summary>最近 30 天里用过启动器的日期列表。</summary>
+    Private Function RecentActiveDayList() As List(Of String)
+        Dim Result As New List(Of String)
+        Dim Raw As String = Settings.Get(Of String)(ActiveDaysKey)
+        If String.IsNullOrWhiteSpace(Raw) Then Return Result
+        Dim Limit As Date = Date.Now.Date.AddDays(-29)
+        For Each Item As String In Raw.Split(New Char() {","c})
+            Dim Text As String = Item.Trim()
+            If Text = "" Then Continue For
+            Dim Parsed As Date
+            If Date.TryParseExact(Text, "yyyyMMdd", Globalization.CultureInfo.InvariantCulture,
+                                  Globalization.DateTimeStyles.None, Parsed) AndAlso Parsed >= Limit Then
+                Result.Add(Text)
+            End If
+        Next
+        Return Result
+    End Function
+
+    ''' <summary>最近 30 天里用过启动器的天数（今天算一天）。</summary>
+    Friend ReadOnly Property ActiveDays As Integer
+        Get
+            Return RecentActiveDayList().Count
+        End Get
+    End Property
+
+    ''' <summary>活跃橙是否可用：活跃天数够了，或本身就是开发者（方便自己试）。</summary>
+    Friend ReadOnly Property ActiveThemeUnlocked As Boolean
+        Get
+            Return ActiveDays >= ActiveDaysRequired OrElse ModGithub.GithubDeveloper
+        End Get
+    End Property
+
     ''' <summary>奶茶档 ¥13.14 与咖啡档 ¥21.00 的档位 ID。</summary>
     Private Function IsMilkTeaOrAbove(PlanId As String) As Boolean
         Return PlanId = "45cb030e29ee11f1beb35254001e7c00" OrElse PlanId = "f1bf65c22aae11f187a552540025c377"
@@ -281,6 +339,7 @@ Friend Module ModAfdian
                                             Settings.Set(OrderNoKey, OrderNo)
                                             Settings.Set("SecretAfdianPlanId", LastPlanId)
                                             Settings.Set(UnlockKey, True)
+                                            Settings.Set("SecretAfdianEverSponsored", True)
                                             RefreshSkin3DGate()
                                             Hint("订单核对通过，主题颜色已解锁", HintType.Green)
                                         Case UnlockNotFound
