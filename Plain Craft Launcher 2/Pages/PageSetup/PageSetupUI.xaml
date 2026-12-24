@@ -126,7 +126,6 @@
                                         <local:MyButton x:Name="BtnLauncherHideDonate" Text="支持 PCL OS 开发" Height="32" Width="150" ColorType="Highlight"
                                                         local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://afdian.com/a/kajiuli" />
                                         <local:MyButton x:Name="BtnLauncherHideAfdian" Text="我已赞赏解锁" Height="32" Width="150" Margin="10,0,0,0" />
-                                        <local:MyButton x:Name="BtnLauncherHideGithub" Text="我是开发者" Height="32" Width="150" Margin="10,0,0,0" />
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
