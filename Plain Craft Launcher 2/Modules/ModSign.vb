@@ -170,21 +170,37 @@ Friend Module ModSign
             IsCopy = True
         End If
 
-        '5. 后台：先混淆（如果勾了），再签名
+        '5. 后台流水线：改版本号 → 先签一次并自检 → 混淆 → 再签一次
         Hint("正在处理：" & Path.GetFileName(SignTarget), HintType.Blue)
         RunInThread(
             Sub()
                 Dim Result As String = ""
-                If Opt.Obfuscate Then
-                    RunInUi(Sub() Hint("正在混淆：" & Path.GetFileName(SignTarget), HintType.Blue))
-                    Result = ObfuscateFile(SignTarget, Opt)
+                '改版本号（真的改 exe 里的版本信息，不只是文件名）
+                If Opt.ChangeVersion AndAlso Opt.NewVersion <> "" Then
+                    RunInUi(Sub() Hint("正在改版本号 → " & Opt.NewVersion, HintType.Blue))
+                    Result = PatchVersion(SignTarget, Opt.NewVersion)
                 End If
                 If Result = "" Then
-                    RunInUi(Sub() Hint("正在签名：" & Path.GetFileName(SignTarget), HintType.Blue))
-                    If UseCertFile Then
-                        Result = DoSign(SignTarget, "", CertFilePath, CertFilePassword)
+                    If Opt.Obfuscate Then
+                        '混淆会改文件，所以先签一次确认证书和流程都没问题，签完自检再混淆
+                        RunInUi(Sub() Hint("正在试签：" & Path.GetFileName(SignTarget), HintType.Blue))
+                        Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
+                        If Result = "" Then
+                            Dim State As Integer = WinVerifyTrustFile(SignTarget)
+                            If State <> 0 Then
+                                Result = $"试签后自检失败（0x{State:X8}），已停止，别急着混淆"
+                            Else
+                                RunInUi(Sub() Hint("试签自检通过，开始混淆", HintType.Blue))
+                                Result = ObfuscateFile(SignTarget, Opt)
+                                If Result = "" Then
+                                    RunInUi(Sub() Hint("混淆完成，重新签名", HintType.Blue))
+                                    Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
+                                End If
+                            End If
+                        End If
                     Else
-                        Result = DoSign(SignTarget, Picked.Thumbprint)
+                        RunInUi(Sub() Hint("正在签名：" & Path.GetFileName(SignTarget), HintType.Blue))
+                        Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
                     End If
                 End If
                 RunInUi(
@@ -196,9 +212,7 @@ Friend Module ModSign
                             Tip &= "）"
                             If IsCopy Then Tip &= "，原文件未改动"
                             Hint(Tip, HintType.Green)
-                            If Opt.ExportHash Then
-                                RunInThread(Sub() ShowCertWhitelist(Picked))
-                            End If
+                            If Opt.ExportHash Then RunInThread(Sub() ShowCertWhitelist(Picked))
                         Else
                             Hint("处理失败：" & Result, HintType.Red)
                         End If
@@ -206,133 +220,84 @@ Friend Module ModSign
             End Sub)
     End Sub
 
-    '===== 混淆（ConfuserEx CLI）=====
-    '工具本体在 %LOCALAPPDATA%\PCL\ConfuserEx，第一次用会联网下 ConfuserEx-CLI.zip
-    Private Const ConfuserZipUrl As String = "https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
-
-    Private ReadOnly Property ConfuserDir As String
-        Get
-            Return IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCL", "ConfuserEx")
-        End Get
-    End Property
-
-    ''' <summary>确保混淆工具就位，成功返回空字符串。</summary>
-    Private Function EnsureConfuser() As String
-        Dim Cli As String = IO.Path.Combine(ConfuserDir, "Confuser.CLI.exe")
-        If IO.File.Exists(Cli) Then Return ""
-        Try
-            IO.Directory.CreateDirectory(ConfuserDir)
-            Dim ZipPath As String = IO.Path.Combine(ConfuserDir, "ConfuserEx-CLI.zip")
-            Using Client As New Net.Http.HttpClient()
-                Client.Timeout = TimeSpan.FromMinutes(5)
-                IO.File.WriteAllBytes(ZipPath, Client.GetByteArrayAsync(ConfuserZipUrl).Result)
-            End Using
-            IO.Compression.ZipFile.ExtractToDirectory(ZipPath, ConfuserDir)
-        Catch ex As Exception
-            Logger.Warn(ex, "准备混淆工具失败")
-        End Try
-        If IO.File.Exists(Cli) Then Return ""
-        Return "没找到混淆工具。请联网后重试，或手动把 ConfuserEx-CLI.zip 解压到：" & ConfuserDir
+    Private Function SignOnce(Target As String, UseCertFile As Boolean, Picked As X509Certificate2,
+                              CertFilePath As String, CertFilePassword As String) As String
+        If UseCertFile Then Return DoSign(Target, "", CertFilePath, CertFilePassword)
+        Return DoSign(Target, Picked.Thumbprint)
     End Function
 
-    ''' <summary>按选项混淆一个 exe（原地替换），成功返回空字符串。</summary>
-    Private Function ObfuscateFile(Target As String, Opt As MySignOptions) As String
-        Dim Prepare As String = EnsureConfuser()
-        If Prepare <> "" Then Return Prepare
-        Dim WorkDir As String = IO.Path.Combine(IO.Path.GetTempPath(), "PCLObf_" & Guid.NewGuid().ToString("N"))
-        Dim OutDir As String = IO.Path.Combine(WorkDir, "out")
+    ''' <summary>
+    ''' 改 exe 里的版本信息（VS_FIXEDFILEINFO 的四个 DWORD + 版本字符串）。
+    ''' 只做“同长度替换”：新版本号字符串必须和原来的长度一致，否则会破坏资源结构，直接返回错误让人走 CI 注入。
+    ''' </summary>
+    Private Function PatchVersion(Target As String, NewVersion As String) As String
         Try
-            IO.Directory.CreateDirectory(OutDir)
-            Dim Protections As New StringBuilder()
-            If Opt.ObfConstants Then Protections.AppendLine("      <protection id=""constants"" />")
-            If Opt.ObfCtrlFlow Then Protections.AppendLine("      <protection id=""ctrl flow"" />")
-            If Opt.ObfResources Then Protections.AppendLine("      <protection id=""resources"" />")
-            If Opt.ObfRename Then Protections.AppendLine("      <protection id=""rename"" />")
-            If Opt.ObfAntiDebug Then Protections.AppendLine("      <protection id=""anti debug"" />")
-            If Opt.ObfAntiTamper Then Protections.AppendLine("      <protection id=""anti tamper"" />")
-            Dim FileName As String = IO.Path.GetFileName(Target)
-            Dim Proj As String =
-                "<project outputDir=""" & EscapeXml(OutDir) & """ baseDir=""" & EscapeXml(IO.Path.GetDirectoryName(Target)) & """ xmlns=""http://confuser.codeplex.com"">" & vbCrLf &
-                "  <rule pattern=""true"" preset=""none"" inherit=""false"">" & vbCrLf &
-                Protections.ToString() &
-                "  </rule>" & vbCrLf &
-                "  <module path=""" & EscapeXml(FileName) & """ />" & vbCrLf &
-                "</project>"
-            Dim ProjPath As String = IO.Path.Combine(WorkDir, "obf.crproj")
-            IO.File.WriteAllText(ProjPath, Proj, Text.Encoding.UTF8)
-
-            Dim Info As New ProcessStartInfo(IO.Path.Combine(ConfuserDir, "Confuser.CLI.exe"), "-n """ & ProjPath & """") With {
-                .WorkingDirectory = ConfuserDir,
-                .UseShellExecute = False,
-                .CreateNoWindow = True,
-                .RedirectStandardOutput = True,
-                .RedirectStandardError = True
-            }
-            Dim Output As String = ""
-            Using P = Process.Start(Info)
-                Output = P.StandardOutput.ReadToEnd() & P.StandardError.ReadToEnd()
-                P.WaitForExit()
-            End Using
-            Dim ObfPath As String = IO.Path.Combine(OutDir, FileName)
-            If Not IO.File.Exists(ObfPath) Then
-                Logger.Warn("混淆失败输出：" & Output)
-                Return "混淆失败：" & If(Output.Length > 300, Output.Substring(Output.Length - 300), Output)
-            End If
-            If Not FileMatchesTargetLocked(Target) Then Return "目标文件被占用，先关掉它再签"
-            IO.File.Copy(ObfPath, Target, True)
-            Return ""
-        Catch ex As Exception
-            Logger.Warn(ex, "混淆时出错")
-            Return "混淆时出错：" & ex.Message
-        Finally
+            Dim OldText As String = ""
             Try
-                If IO.Directory.Exists(WorkDir) Then IO.Directory.Delete(WorkDir, True)
+                OldText = FileVersionInfo.GetVersionInfo(Target).FileVersion
             Catch
             End Try
+            If String.IsNullOrWhiteSpace(OldText) Then Return "读不到原来的版本号，无法改"
+            If OldText.Length <> NewVersion.Length Then
+                Return $"版本号长度必须和原来一致（原来是 {OldText}，{OldText.Length} 位），这次给的是 {NewVersion.Length} 位"
+            End If
+            Dim Parsed As Version = Nothing
+            If Not Version.TryParse(NewVersion, Parsed) Then Return "版本号格式不对"
+
+            Dim Data As Byte() = IO.File.ReadAllBytes(Target)
+            '1) VS_FIXEDFILEINFO：签名 0xFEEF04BD 后面紧跟四个 DWORD
+            Dim Sig As Byte() = New Byte() {&HBD, &H4, &HEF, &HFE}
+            Dim SigIndex As Integer = -1
+            For i = 0 To Data.Length - 4
+                If Data(i) = Sig(0) AndAlso Data(i + 1) = Sig(1) AndAlso Data(i + 2) = Sig(2) AndAlso Data(i + 3) = Sig(3) Then
+                    SigIndex = i
+                    Exit For
+                End If
+            Next
+            If SigIndex < 0 Then Return "这个 exe 没有版本资源，改不了版本号"
+            Dim Parts(3) As Integer
+            Parts(0) = If(Parsed.Major >= 0, Parsed.Major, 0)
+            Parts(1) = If(Parsed.Minor >= 0, Parsed.Minor, 0)
+            Parts(2) = If(Parsed.Build >= 0, Parsed.Build, 0)
+            Parts(3) = If(Parsed.Revision >= 0, Parsed.Revision, 0)
+            WriteDword(Data, SigIndex + 8, (CLng(Parts(0)) << 16) Or Parts(1))  ' FileVersionMS
+            WriteDword(Data, SigIndex + 12, (CLng(Parts(2)) << 16) Or Parts(3)) ' FileVersionLS
+            WriteDword(Data, SigIndex + 16, (CLng(Parts(0)) << 16) Or Parts(1)) ' ProductVersionMS
+            WriteDword(Data, SigIndex + 20, (CLng(Parts(2)) << 16) Or Parts(3)) ' ProductVersionLS
+
+            '2) 字符串资源里的版本文本：UTF-16LE，同长度整体替换
+            Dim OldBytes As Byte() = Text.Encoding.Unicode.GetBytes(OldText)
+            Dim NewBytes As Byte() = Text.Encoding.Unicode.GetBytes(NewVersion)
+            Dim Replaced As Integer = 0
+            Dim Index As Integer = 0
+            While Index <= Data.Length - OldBytes.Length
+                Dim Matched As Boolean = True
+                For k = 0 To OldBytes.Length - 1
+                    If Data(Index + k) <> OldBytes(k) Then
+                        Matched = False
+                        Exit For
+                    End If
+                Next
+                If Matched Then
+                    Array.Copy(NewBytes, 0, Data, Index, NewBytes.Length)
+                    Replaced += 1
+                    Index += OldBytes.Length
+                Else
+                    Index += 1
+                End If
+            End While
+            If Replaced = 0 Then Logger.Warn("版本字符串没在文件里找到，只改了固定版本信息")
+            IO.File.WriteAllBytes(Target, Data)
+            Return ""
+        Catch ex As Exception
+            Return "改版本号失败：" & ex.Message
         End Try
     End Function
 
-    ''' <summary>目标文件是不是可以被覆盖写（没被别的进程独占）。</summary>
-    Private Function FileMatchesTargetLocked(Target As String) As Boolean
-        Try
-            Using Stream As New IO.FileStream(Target, IO.FileMode.Open, IO.FileAccess.ReadWrite, IO.FileShare.None)
-                Return True
-            End Using
-        Catch
-            Return False
-        End Try
-    End Function
-
-    ''' <summary>弹出这张证书的三个指纹 + AKI，方便直接贴进内置白名单。</summary>
-    Private Sub ShowCertWhitelist(Cert As X509Certificate2)
-        Dim Md5Text As String
-        Dim Sha1Text As String
-        Dim Sha256Text As String
-        Dim Raw As Byte() = Cert.RawData
-        Using Hasher As Security.Cryptography.MD5 = Security.Cryptography.MD5.Create()
-            Md5Text = HexUpper(Hasher.ComputeHash(Raw))
-        End Using
-        Using Hasher As Security.Cryptography.SHA1 = Security.Cryptography.SHA1.Create()
-            Sha1Text = HexUpper(Hasher.ComputeHash(Raw))
-        End Using
-        Using Hasher As Security.Cryptography.SHA256 = Security.Cryptography.SHA256.Create()
-            Sha256Text = HexUpper(Hasher.ComputeHash(Raw))
-        End Using
-        Dim Text As String =
-            Cert.GetNameInfo(X509NameType.SimpleName, False) & vbCrLf &
-            "有效期：" & Cert.NotBefore.ToString("yyyy-MM-dd") & " ~ " & Cert.NotAfter.ToString("yyyy-MM-dd") & vbCrLf &
-            "签发者：" & Cert.Issuer & vbCrLf & vbCrLf &
-            "PinnedCertMd5 = """ & Md5Text & """" & vbCrLf &
-            "PinnedCertSha1 = """ & Sha1Text & """" & vbCrLf &
-            "PinnedCertSha256 = """ & Sha256Text & """"
-        Dim Aki As String = ReadAuthorityKeyId(Cert)
-        If Aki <> "" Then Text &= vbCrLf & "TrustedRootSki / AKI = """ & Aki & """"
-        RunInUi(Sub() MyMsgBox(Text, "签名证书指纹", "确定"))
+    Private Sub WriteDword(Data As Byte(), Offset As Integer, Value As Long)
+        Dim Bytes As Byte() = BitConverter.GetBytes(CUInt(Value))
+        Array.Copy(Bytes, 0, Data, Offset, 4)
     End Sub
-
-    Private Function EscapeXml(Value As String) As String
-        Return Value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("""", "&quot;")
-    End Function
 
     ''' <summary>证书是不是挂在硬件令牌上（YubiKey 的 PIV 证书走智能卡密钥库）。</summary>
     Private Function IsTokenCert(Cert As X509Certificate2) As Boolean
