@@ -1,0 +1,79 @@
+﻿Imports System.Text.RegularExpressions
+
+''' <summary>
+''' 签名前的小选项窗：改版本号、是否加密（混淆）、混淆开哪几项。
+''' </summary>
+Public Class MySignOptions
+
+    Public Property ChangeVersion As Boolean
+    Public Property NewVersion As String = ""
+    Public Property Obfuscate As Boolean
+    Public Property ObfConstants As Boolean = True
+    Public Property ObfCtrlFlow As Boolean = True
+    Public Property ObfResources As Boolean = True
+    Public Property ObfRename As Boolean
+    Public Property ObfAntiDebug As Boolean
+    Public Property ObfAntiTamper As Boolean
+    Public Property ExportHash As Boolean
+
+    Public Sub New(Optional defaultVersion As String = "")
+        InitializeComponent()
+        TxtVersion.Text = defaultVersion
+        ChkConstants.Checked = True
+        ChkCtrlFlow.Checked = True
+        ChkResources.Checked = True
+        AddHandler ChkVersion.Change, AddressOf ChkVersion_Changed
+        AddHandler ChkObfuscate.Change, AddressOf ChkObfuscate_Changed
+        AddHandler BtnOk.Click, AddressOf BtnOk_Click
+        AddHandler BtnCancel.Click, AddressOf BtnCancel_Click
+    End Sub
+
+    Private Sub PanBack_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
+        Try
+            DragMove()
+        Catch
+        End Try
+    End Sub
+
+    Private Sub ChkVersion_Changed(sender As Object, user As Boolean)
+        TxtVersion.IsEnabled = ChkVersion.Checked
+        If ChkVersion.Checked Then
+            TxtVersion.Focus()
+            TxtVersion.SelectAll()
+        End If
+    End Sub
+
+    Private Sub ChkObfuscate_Changed(sender As Object, user As Boolean)
+        PanObf.IsEnabled = ChkObfuscate.Checked
+    End Sub
+
+    Private Sub BtnOk_Click(sender As Object, e As MouseButtonEventArgs)
+        ChangeVersion = ChkVersion.Checked
+        If ChangeVersion Then
+            Dim Value As String = If(TxtVersion.Text, "").Trim()
+            If Not Regex.IsMatch(Value, "^\d+(\.\d+){0,3}(-[0-9A-Za-z\.]+)?$") Then
+                Hint("版本号只能由数字和点组成，例如 0.0.6 或 1.2.0", HintType.Red)
+                Return
+            End If
+            NewVersion = Value
+        End If
+        Obfuscate = ChkObfuscate.Checked
+        ObfConstants = ChkConstants.Checked
+        ObfCtrlFlow = ChkCtrlFlow.Checked
+        ObfResources = ChkResources.Checked
+        ObfRename = ChkRename.Checked
+        ObfAntiDebug = ChkAntiDebug.Checked
+        ObfAntiTamper = ChkAntiTamper.Checked
+        ExportHash = ChkExportHash.Checked
+        If Obfuscate AndAlso Not (ObfConstants OrElse ObfCtrlFlow OrElse ObfResources OrElse ObfRename OrElse ObfAntiDebug OrElse ObfAntiTamper) Then
+            Hint("勾了加密，但一项都没选。", HintType.Red)
+            Return
+        End If
+        DialogResult = True
+    End Sub
+
+    Private Sub BtnCancel_Click(sender As Object, e As MouseButtonEventArgs)
+        DialogResult = False
+    End Sub
+
+End Class

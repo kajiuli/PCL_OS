@@ -1,0 +1,40 @@
+﻿<Window x:Class="MySignOptions"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:my="clr-namespace:PCL"
+        Title="签名选项" Width="520" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="True"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" FontFamily="Microsoft YaHei UI">
+    <Border x:Name="PanBack" CornerRadius="7" Background="#FBFBFB" Margin="16" MouseLeftButtonDown="PanBack_MouseLeftButtonDown">
+        <Border.Effect>
+            <DropShadowEffect Color="#FF000000" BlurRadius="20" ShadowDepth="4" RenderingBias="Performance" Opacity="0.35" />
+        </Border.Effect>
+        <StackPanel Margin="22,20,22,18">
+            <TextBlock FontSize="19" Foreground="#FF111111" Text="签名选项" />
+            <Rectangle Height="2" Margin="0,8,0,0" Fill="#FF111111" HorizontalAlignment="Left" Width="64" />
+
+            <my:MyCheckBox x:Name="ChkVersion" Text="使用新的版本号（写进副本文件名）" Margin="0,16,0,0" />
+            <TextBox x:Name="TxtVersion" Margin="26,6,0,0" Height="28" VerticalContentAlignment="Center" Padding="6,0" IsEnabled="False" />
+
+            <my:MyCheckBox x:Name="ChkObfuscate" Text="加密（用 ConfuserEx 混淆后再签名）" Margin="0,16,0,0" />
+            <StackPanel x:Name="PanObf" Margin="26,6,0,0" IsEnabled="False">
+                <my:MyCheckBox x:Name="ChkConstants" Text="常量加密" Margin="0,2,0,0" />
+                <my:MyCheckBox x:Name="ChkCtrlFlow" Text="控制流混淆" Margin="0,2,0,0" />
+                <my:MyCheckBox x:Name="ChkResources" Text="资源加密" Margin="0,2,0,0" />
+                <my:MyCheckBox x:Name="ChkRename" Text="重命名（WPF 的 XAML 反射可能失效，一般别开）" Margin="0,2,0,0" />
+                <my:MyCheckBox x:Name="ChkAntiDebug" Text="反调试" Margin="0,2,0,0" />
+                <my:MyCheckBox x:Name="ChkAntiTamper" Text="防篡改" Margin="0,2,0,0" />
+                <TextBlock FontSize="12" Foreground="#FF8A8A8A" TextWrapping="Wrap" Margin="0,6,0,0"
+                           Text="第一次勾选加密会联网下载 ConfuserEx（约 2 MB），之后走本地缓存。" />
+            </StackPanel>
+
+            <my:MyCheckBox x:Name="ChkExportHash" Text="结束后显示这张证书的白名单常量（三哈希，用于写进内置校验）" Margin="0,16,0,0" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                <my:MyButton x:Name="BtnOk" Text="确定" ColorType="Highlight" Padding="13,0" MinWidth="100" Margin="12,0,0,0" />
+                <my:MyButton x:Name="BtnCancel" Text="取消" ColorType="Normal" Padding="13,0" MinWidth="100" Margin="12,0,0,0" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>
