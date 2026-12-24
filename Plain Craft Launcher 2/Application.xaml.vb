@@ -248,8 +248,11 @@ RetryCacheCheck:
             If ErrorText = "" Then Return
             '用 Warn 而不是 Error，避免弹出带「是否反馈此问题」的错误报告框
             Logger.Warn("启动器签名校验未通过：" & ErrorText)
-            System.Windows.MessageBox.Show("启动器文件校验未通过，为安全起见已停止启动。" & vbCrLf & vbCrLf & ErrorText,
-                                           "PCL OS", MessageBoxButton.OK, MessageBoxImage.Error)
+            System.Windows.MessageBox.Show(
+                "启动器文件未通过签名校验，可能被改动过，或是被人重新打包的版本（盗版），已停止启动。" & vbCrLf & vbCrLf &
+                "原因：" & ErrorText & vbCrLf & vbCrLf &
+                "如果你是从官方渠道下载的，请把这张提示截图发给作者。",
+                "PCL OS · 签名校验未通过", MessageBoxButton.OK, MessageBoxImage.Error)
             Environment.Exit(1)
         Catch ex As Exception
             '校验过程本身出错时不要把人锁在外面
