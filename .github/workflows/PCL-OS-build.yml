@@ -11,8 +11,11 @@ on:
         description: '是否用 ConfuserEx 混淆（只加密字符串常量，WPF 保守配置）'
         type: boolean
         default: false
-  push:
-    branches: [main, theme-kajiuli]
+  # 自动构建已关闭：推送到 main / theme-kajiuli 不再触发构建。
+  # 需要出包时，去 Actions → PCL-OS-build → Run workflow 手动运行（可填版本号、可勾选混淆）。
+  # 想恢复推送即构建，把下面两行取消注释即可：
+  # push:
+  #   branches: [main, theme-kajiuli]
 
 jobs:
   build:
