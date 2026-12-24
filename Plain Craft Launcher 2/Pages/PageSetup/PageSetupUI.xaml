@@ -72,7 +72,7 @@
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="5" 
                                               Grid.Column="1" Grid.Row="1" Text="玄素黑" x:Name="RadioLauncherTheme5" Opacity="0" ToolTip="蓝色是个谎言" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
                             <local:MyRadioBox Grid.Column="1" Grid.Row="1" Text="玄素黑" x:Name="RadioLauncherTheme5Gray" IsEnabled="False" Opacity="1" />
-                            <TextBlock Grid.Column="1" Grid.Row="1" x:Name="LabLauncherTheme5Unlock" Background="{StaticResource ColorBrushSemiTransparent}" ToolTip="蓝色是个谎言" />
+                            <TextBlock Grid.Column="1" Grid.Row="1" x:Name="LabLauncherTheme5Unlock" Background="{DynamicResource ColorBrushSemiTransparent}" ToolTip="蓝色是个谎言" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="12" 
                                               Grid.Column="2" Grid.Row="1" Text="滑稽彩" x:Name="RadioLauncherTheme12" IsEnabled="False" ToolTip="滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="6" 
@@ -85,7 +85,7 @@
                                               Grid.Column="2" Grid.Row="2" Text="跳票红" x:Name="RadioLauncherTheme10" IsEnabled="False" ToolTip="进行一次正版登录，支持正版游戏！" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="11" 
                                               Grid.Column="3" Grid.Row="2" Text="极客蓝" x:Name="RadioLauncherTheme11" IsEnabled="False" ToolTip="右键打开解密游戏入口" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
-                            <TextBlock Grid.Column="3" Grid.Row="2" x:Name="LabLauncherTheme11Click" Background="{StaticResource ColorBrushSemiTransparent}" />
+                            <TextBlock Grid.Column="3" Grid.Row="2" x:Name="LabLauncherTheme11Click" Background="{DynamicResource ColorBrushSemiTransparent}" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="14" 
                                               Grid.Column="2" Grid.Row="5" Text="自定义" x:Name="RadioLauncherTheme14" IsEnabled="False" ToolTip="需要解锁五个隐藏主题" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="15" 
@@ -118,7 +118,9 @@
                                               Grid.Column="5" Grid.Row="4" Text="活跃橙" x:Name="RadioLauncherTheme9" IsEnabled="False" ToolTip="活跃度解锁：最近 30 天里多用用 PCL OS" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="28" 
                                               Grid.Column="1" Grid.Row="5" Text="秋仪金" x:Name="RadioLauncherTheme28" IsEnabled="False" ToolTip="赞助专属，购买「秋仪金」皮肤后解锁：秋天的金黄" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
-                            <Border x:Name="PanLauncherHide" Grid.RowSpan="6" Grid.ColumnSpan="6" Background="#EEF5F6F8" CornerRadius="8" Visibility="Collapsed" Margin="-4,-24,-4,0">
+                            <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="29" 
+                                              Grid.Column="3" Grid.Row="5" Text="深空黑" x:Name="RadioLauncherTheme29" ToolTip="暗色：深底亮字，夜里看不刺眼" Margin="0,0,8,10" />
+                            <Border x:Name="PanLauncherHide" Grid.RowSpan="6" Grid.ColumnSpan="6" Background="{DynamicResource ColorBrushUnlockMask}" CornerRadius="8" Visibility="Collapsed" Margin="-4,-24,-4,0">
                                 <StackPanel Margin="14,10" VerticalAlignment="Center">
                                     <TextBlock TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"
                                                Text="支持一下 PCL OS，就能解锁主题颜色更换功能啦。&#xa;多亏了大家的支持，PCL OS 才能在免费、无任何广告的情况下持续更新（磕头）。" />

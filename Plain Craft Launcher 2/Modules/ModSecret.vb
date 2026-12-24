@@ -84,8 +84,16 @@ Friend Module ModSecret
             {24, New String() {"#434546", "#76848F", "#929DA5", "#AEB6BC", "#CED3D7", "#E7EAEC", "#F1F2F4", "#F7F7F8"}},
             {25, New String() {"#414243", "#737A82", "#8D939A", "#A9ADB2", "#CCCFD2", "#E7E9EA", "#F1F2F3", "#F7F7F8"}},
             {26, New String() {"#404647", "#5E96A1", "#7EABB4", "#9FC0C6", "#C5D9DD", "#E4EDEF", "#EFF4F6", "#F5F9F9"}},
-            {28, New String() {"#484135", "#C38A18", "#E5A62A", "#EAB957", "#F3D8A1", "#FAEED5", "#FCF6E8", "#FDF9F1"}}
+            {28, New String() {"#484135", "#C38A18", "#E5A62A", "#EAB957", "#F3D8A1", "#FAEED5", "#FCF6E8", "#FDF9F1"}},
+            '深空黑：与 MSLX 插件模板 dark 变量同一套值（page/区面/brand/正文）
+            {29, New String() {"#E6EDF6", "#2F6FD0", "#4F9BFF", "#6FB0FF", "#8DC0FF", "#1E2B40", "#1B2230", "#141A24"}}
     }
+
+    ''' <summary>当前主题是否是暗色（需要把中性色、卡片底色整套翻过来）。</summary>
+    Friend ThemeIsDark As Boolean = False
+    Private ReadOnly DarkThemeIds As Integer() = {29}
+    Private ReadOnly NeutralLight As String() = {"#31465C", "#5F7C99", "#7D95AB", "#A3B6C8", "#C9DFF5", "#E5F0FB", "#EEF6FF", "#F7FBFF"}
+    Private ReadOnly NeutralDark As String() = {"#E6EDF6", "#93A6BF", "#A4B6CB", "#6B7F96", "#3A4A60", "#2C374A", "#232C3B", "#141A24"}
 
     Public ThemeNow As Integer = -1
     Public ColorHue As Integer = 210, ColorSat As Integer = 85, ColorLightAdjust As Integer = 0, ColorHueTopbarDelta As OneOf(Of Integer, Integer()) = 0
@@ -95,6 +103,7 @@ Friend Module ModSecret
         Try
             If ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
             If NewTheme >= 0 Then ThemeNow = NewTheme
+            ThemeIsDark = Array.IndexOf(DarkThemeIds, ThemeNow) >= 0
 
             '按主题取固定色板；未登记的主题回落到默认蓝白
             Dim Palette As String() = Nothing
@@ -130,6 +139,12 @@ Friend Module ModSecret
             Application.Current.Resources("ColorObject8") = CType(Color8, Color)
             Application.Current.Resources("ColorObjectBg0") = CType(ColorBg0, Color)
             Application.Current.Resources("ColorObjectBg1") = CType(ColorBg1, Color)
+            '中性色整套切换：Gray1 是最深的文字，Gray8 是页面底，暗色下要整体倒过来
+            Dim Neutral As String() = If(ThemeIsDark, NeutralDark, NeutralLight)
+            For i = 0 To 7
+                Application.Current.Resources("ColorBrushGray" & (i + 1).ToString()) = New SolidColorBrush(New MyColor(Neutral(i)))
+            Next
+            Application.Current.Resources("ColorBrushUnlockMask") = New SolidColorBrush(New MyColor(If(ThemeIsDark, "#EE1B2230", "#EEF5F6F8")))
             ThemeRefreshMain()
         Catch ex As Exception
             Logger.Error(ex, "刷新主题颜色失败", LogBehavior.Toast)
@@ -195,6 +210,12 @@ Friend Module ModSecret
             FrmMain.PanTitle.Background.Freeze()
             '玻璃质感：卡片与面板半透明，露出模糊后的背景图
             Dim GlassPanel As String = ""
+            If ThemeIsDark Then
+                '深空黑：实体卡片，不走玻璃半透明
+                Application.Current.Resources("ColorBrushBackgroundTransparentSidebar") = New SolidColorBrush(New MyColor("#FF151C26"))
+                Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#FF1B2230"))
+                Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#FF2C374A"))
+            Else
             Select Case ThemeNow
                 Case 24 '玻璃
                     GlassPanel = "#66FFFFFF"
@@ -216,6 +237,7 @@ Friend Module ModSecret
                     Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#DCEBFB"))
                     Application.Current.Resources("ColorBrushBackgroundTransparentSidebar") = New SolidColorBrush(New MyColor("#F1FFFFFF"))
             End Select
+            End If
             '主页面背景
             If GlassPanel <> "" Then
                 FrmMain.PanForm.Background = New SolidColorBrush(New MyColor(GlassPanel))
