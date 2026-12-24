@@ -362,6 +362,8 @@ Public Module ModIotaSync
                 If Not tag.Trim().StartsWith("os-", StringComparison.OrdinalIgnoreCase) Then Continue For
                 Dim parsed As Version = Nothing
                 If Not Version.TryParse(CleanVersionTag(tag), parsed) Then Continue For
+                '没挂 exe 附件的发布视为已撤回：作者删掉 exe 就是不想让人再下这个版本
+                If PickLauncherAsset(item) Is Nothing Then Continue For
                 If bestVersion Is Nothing OrElse parsed > bestVersion Then
                     bestVersion = parsed
                     best = item
