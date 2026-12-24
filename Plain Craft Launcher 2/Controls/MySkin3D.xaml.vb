@@ -163,7 +163,10 @@ Public Class MySkin3D
         '这样既保留双层厚度，又不会因为 3D 不支持逐像素透明而画出黑块
         Dim Outer As System.Drawing.Bitmap = BuildOuterLayer(Normal)
 
-        Dim BaseSource As BitmapSource = ToSource(Normal)
+        '半透明叠加层（刘海、阴影）先按 alpha 混进基础层，眼睛之类才不会被盖掉
+        Dim Baked As System.Drawing.Bitmap = NormalizeSkin(SkinBitmap.Pic)
+        BakeAll(Baked, Normal)
+        Dim BaseSource As BitmapSource = ToSource(Baked)
         Dim OuterSource As BitmapSource = ToSource(Outer)
         Dim IsSlim As Boolean = IsSlimSkin(Normal)
 
@@ -211,6 +214,8 @@ Public Class MySkin3D
                 Face(20, 48, 4, 4), Face(24, 48, 4, 4))
 
         IsWalking = True
+        '只有真的拿到皮肤（也就是登录/选了账号）之后才显示模型
+        Visibility = Visibility.Visible
     End Sub
 
     ''' <summary>
@@ -263,7 +268,7 @@ Public Class MySkin3D
                 For x As Integer = 0 To Area.Width - 1
                     Dim SX As Integer = Area.X + OX + x, SY As Integer = Area.Y + OY + y
                     If SX < 0 OrElse SY < 0 OrElse SX >= Bmp.Width OrElse SY >= Bmp.Height Then Continue For
-                    If Bmp.GetPixel(SX, SY).A >= 32 Then Return True
+                    If Bmp.GetPixel(SX, SY).A >= 200 Then Return True
                 Next
             Next
         Next
@@ -279,7 +284,7 @@ Public Class MySkin3D
                 For x As Integer = 0 To Area.Width - 1
                     Dim SX As Integer = Area.X + OX + x, SY As Integer = Area.Y + OY + y
                     If SX < 0 OrElse SY < 0 OrElse SX >= Bmp.Width OrElse SY >= Bmp.Height Then Return False
-                    If Bmp.GetPixel(SX, SY).A < 32 Then Return False
+                    If Bmp.GetPixel(SX, SY).A < 200 Then Return False
                 Next
             Next
         Next
@@ -465,6 +470,69 @@ Public Class MySkin3D
     End Sub
 
     ''' <summary>
+    ''' 把所有叠加层里半透明的像素按 alpha 混进基础层，让刘海这类细节柔和地贴在脸上。
+    ''' </summary>
+    Private Sub BakeAll(Into As System.Drawing.Bitmap, Normal As System.Drawing.Bitmap)
+        BakeOverlay(Into, Normal, 32, 0, 8, 8, 8, 8)
+        BakeOverlay(Into, Normal, 32, 0, 24, 8, 8, 8)
+        BakeOverlay(Into, Normal, 32, 0, 0, 8, 8, 8)
+        BakeOverlay(Into, Normal, 32, 0, 16, 8, 8, 8)
+        BakeOverlay(Into, Normal, 32, 0, 8, 0, 8, 8)
+        BakeOverlay(Into, Normal, 32, 0, 16, 0, 8, 8)
+        BakeOverlay(Into, Normal, 0, 16, 20, 20, 8, 12)
+        BakeOverlay(Into, Normal, 0, 16, 32, 20, 8, 12)
+        BakeOverlay(Into, Normal, 0, 16, 16, 20, 4, 12)
+        BakeOverlay(Into, Normal, 0, 16, 28, 20, 4, 12)
+        BakeOverlay(Into, Normal, 0, 16, 20, 16, 8, 4)
+        BakeOverlay(Into, Normal, 0, 16, 28, 16, 8, 4)
+        BakeOverlay(Into, Normal, 0, 16, 44, 20, 4, 12)
+        BakeOverlay(Into, Normal, 0, 16, 52, 20, 4, 12)
+        BakeOverlay(Into, Normal, 0, 16, 40, 20, 4, 12)
+        BakeOverlay(Into, Normal, 0, 16, 48, 20, 4, 12)
+        BakeOverlay(Into, Normal, 0, 16, 44, 16, 4, 4)
+        BakeOverlay(Into, Normal, 0, 16, 48, 16, 4, 4)
+        BakeOverlay(Into, Normal, 0, 16, 4, 20, 4, 12)
+        BakeOverlay(Into, Normal, 0, 16, 12, 20, 4, 12)
+        BakeOverlay(Into, Normal, 0, 16, 0, 20, 4, 12)
+        BakeOverlay(Into, Normal, 0, 16, 8, 20, 4, 12)
+        BakeOverlay(Into, Normal, 0, 16, 4, 16, 4, 4)
+        BakeOverlay(Into, Normal, 0, 16, 8, 16, 4, 4)
+        BakeOverlay(Into, Normal, 16, 0, 36, 52, 4, 12)
+        BakeOverlay(Into, Normal, 16, 0, 44, 52, 4, 12)
+        BakeOverlay(Into, Normal, 16, 0, 32, 52, 4, 12)
+        BakeOverlay(Into, Normal, 16, 0, 40, 52, 4, 12)
+        BakeOverlay(Into, Normal, 16, 0, 36, 48, 4, 4)
+        BakeOverlay(Into, Normal, 16, 0, 40, 48, 4, 4)
+        BakeOverlay(Into, Normal, -16, 0, 20, 52, 4, 12)
+        BakeOverlay(Into, Normal, -16, 0, 28, 52, 4, 12)
+        BakeOverlay(Into, Normal, -16, 0, 16, 52, 4, 12)
+        BakeOverlay(Into, Normal, -16, 0, 24, 52, 4, 12)
+        BakeOverlay(Into, Normal, -16, 0, 20, 48, 4, 4)
+        BakeOverlay(Into, Normal, -16, 0, 24, 48, 4, 4)
+    End Sub
+
+    ''' <summary>
+    ''' 把叠加层某块半透明像素按 alpha 混进基础层同位置。
+    ''' </summary>
+    Private Sub BakeOverlay(Into As System.Drawing.Bitmap, Normal As System.Drawing.Bitmap,
+                            OX As Integer, OY As Integer, BX As Integer, BY As Integer, W As Integer, H As Integer)
+        For y As Integer = 0 To H - 1
+            For x As Integer = 0 To W - 1
+                Dim TX As Integer = BX + OX + x, TY As Integer = BY + OY + y
+                If TX < 0 OrElse TY < 0 OrElse TX >= 64 OrElse TY >= 64 Then Continue For
+                Dim Top As System.Drawing.Color = Normal.GetPixel(TX, TY)
+                If Top.A = 0 OrElse Top.A >= 200 Then Continue For
+                Dim Bottom As System.Drawing.Color = Into.GetPixel(BX + x, BY + y)
+                Dim F As Integer = Top.A
+                Into.SetPixel(BX + x, BY + y, System.Drawing.Color.FromArgb(255,
+                    (Top.R * F + Bottom.R * (255 - F)) \ 255,
+                    (Top.G * F + Bottom.G * (255 - F)) \ 255,
+                    (Top.B * F + Bottom.B * (255 - F)) \ 255))
+            Next
+        Next
+    End Sub
+
+    ''' <summary>
     ''' 逐像素铺一个外壳面：只为叠加层有像素的格子生成小四边形，形成真实镂空轮廓。
     ''' </summary>
     Private Sub AddShellFace(Parent As Model3DGroup, Source As BitmapSource, Chk As System.Drawing.Bitmap,
@@ -487,7 +555,7 @@ Public Class MySkin3D
             For px As Integer = 0 To Area.Width - 1
                 Dim SX As Integer = Area.X + OX + px, SY As Integer = Area.Y + OY + py
                 If SX < 0 OrElse SY < 0 OrElse SX >= Chk.Width OrElse SY >= Chk.Height Then Continue For
-                If Chk.GetPixel(SX, SY).A < 32 Then Continue For
+                If Chk.GetPixel(SX, SY).A < 200 Then Continue For
                 Dim U0 As Double = px / Area.Width, U1 As Double = (px + 1) / Area.Width
                 Dim V0 As Double = 1 - (py + 1) / Area.Height, V1 As Double = 1 - py / Area.Height
                 Dim Base As Integer = Positions.Count
