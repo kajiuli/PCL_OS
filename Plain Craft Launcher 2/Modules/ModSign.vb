@@ -348,21 +348,100 @@ Friend Module ModSign
         Dim State As Integer = WinVerifyTrustFile(ExePath)
         If State <> 0 Then Return $"文件签名校验失败（0x{State:X8}），文件可能已经被改过"
 
-        '3. 证书必须是记录在案的那一张：只比 MD5 / SHA1 / SHA256 指纹，离线、不查链
-        Dim PinError As String = CheckPinnedCert(Signer)
-        If PinError <> "" Then Return PinError
+        '2.5 有效期：过期就拦；还没生效一般是系统时间不准，只记日志
+        If Date.Now > Signer.NotAfter Then Return $"签名证书已于 {Signer.NotAfter:yyyy-MM-dd} 过期"
+        If Date.Now < Signer.NotBefore Then Logger.Warn($"系统时间早于签名证书的生效时间 {Signer.NotBefore:yyyy-MM-dd}，请检查系统时钟")
 
-        '4. 签发者：证书必须是内置的那张 Kajiuli Root CA 签发的（Issuer + AKI 离线比对）
-        Dim IssuerError As String = CheckPinnedIssuer(Signer)
-        If IssuerError <> "" Then Return IssuerError
-
-        '5. 吊销：用内置的 CRL 离线判断
-        Dim Revoked As Boolean = False
-        Dim UnknownReason As String = ""
-        If CheckRevokedByEmbeddedCrl(Signer, Revoked, UnknownReason) AndAlso Revoked Then
-            Return "签名证书已在吊销列表里"
+        '3. 证书是记录在案的那一张，就走离线校验；换了别的证书，就走在线链校验
+        If CheckPinnedCert(Signer) = "" Then
+            '3a. 离线：签发者必须是内置的根，再用内置 CRL 判吊销
+            Dim IssuerError As String = CheckPinnedIssuer(Signer)
+            If IssuerError <> "" Then Return IssuerError
+            Dim Revoked As Boolean = False
+            Dim UnknownReason As String = ""
+            If CheckRevokedByEmbeddedCrl(Signer, Revoked, UnknownReason) AndAlso Revoked Then
+                Return "签名证书已在吊销列表里"
+            End If
+            Return ""
         End If
-        Return ""
+
+        '3b. 不认识这张证书：联网走完整链校验，吊销状态必须在线查（会按证书里的 CRL 分发点去拉）
+        Return CheckChainOnline(Signer)
+    End Function
+
+    ''' <summary>
+    ''' 在线校验一张不是固定指纹的签名证书：链必须走到自己的根，吊销状态在线查询；
+    ''' 只有在“网络查不到吊销状态”这类软错误下才退回离线校验，硬错误一律拦。
+    ''' </summary>
+    Private Function CheckChainOnline(Cert As X509Certificate2) As String
+        Using Chain As New X509Chain()
+            Chain.ChainPolicy.RevocationMode = X509RevocationMode.Online
+            Chain.ChainPolicy.RevocationFlag = X509RevocationFlag.ExcludeRoot
+            Chain.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag
+            Chain.ChainPolicy.UrlRetrievalTimeout = TimeSpan.FromSeconds(8)
+            Dim RootCert As X509Certificate2 = LoadEmbeddedRootCert()
+            If RootCert IsNot Nothing Then Chain.ChainPolicy.ExtraStore.Add(RootCert)
+            Dim Built As Boolean
+            Try
+                Built = Chain.Build(Cert)
+            Catch ex As Exception
+                Return "无法在线校验证书链：" & ex.Message
+            End Try
+            If Built Then
+                If Not ChainEndsAtOwnRoot(Chain) Then Return "签名证书不是由 Kajiuli 的根证书签发的"
+                Return ""
+            End If
+
+            '构建失败：先把“网络/缓存查不到吊销状态”这类软错误和真正的硬错误分开
+            Dim HardError As String = ""
+            For Each Item In Chain.ChainStatus
+                Select Case Item.Status
+                    Case X509ChainStatusFlags.NoError
+                    Case X509ChainStatusFlags.Revoked
+                        HardError = "签名证书已被吊销"
+                    Case X509ChainStatusFlags.NotTimeValid, X509ChainStatusFlags.NotTimeNested
+                        HardError = "签名证书不在有效期内"
+                    Case X509ChainStatusFlags.NotSignatureValid
+                        HardError = "证书签名校验失败"
+                    Case X509ChainStatusFlags.NotValidForUsage
+                        HardError = "证书不能用于代码签名"
+                    Case Else
+                        'UntrustedRoot、PartialChain、RevocationStatusUnknown、OfflineRevocation 等算软错误
+                End Select
+            Next
+            If HardError <> "" Then Return HardError
+
+            '软错误：改用离线判断（内置根 + 内置 CRL），能过就放行，免得断网时把人锁在外面
+            Dim SoftText As String = ""
+            If Chain.ChainStatus.Length > 0 Then SoftText = Chain.ChainStatus(0).Status.ToString()
+            Logger.Warn($"在线校验签名证书失败（{SoftText}），改用离线校验")
+            Dim OfflineError As String = CheckChain(Cert)
+            If OfflineError <> "" Then Return OfflineError
+            Dim Revoked As Boolean = False
+            Dim UnknownReason As String = ""
+            If CheckRevokedByEmbeddedCrl(Cert, Revoked, UnknownReason) AndAlso Revoked Then
+                Return "签名证书已在吊销列表里"
+            End If
+            If UnknownReason <> "" Then Logger.Warn("离线吊销检查未得到结论：" & UnknownReason)
+            Return ""
+        End Using
+    End Function
+
+    ''' <summary>证书链的最后一环必须是自己内置的那张根证书。</summary>
+    Private Function ChainEndsAtOwnRoot(Chain As X509Chain) As Boolean
+        If Chain.ChainElements.Count = 0 Then Return False
+        Dim Last As X509Certificate2 = Chain.ChainElements(Chain.ChainElements.Count - 1).Certificate
+        Dim Thumb As String = Sha1Of(Last.RawData)
+        Return Array.IndexOf(TrustedRootThumbs, Thumb) >= 0
+    End Function
+
+    Private Function Sha1Of(Bytes As Byte()) As String
+        Dim Text As String
+        Using Hasher As Security.Cryptography.SHA1 = Security.Cryptography.SHA1.Create()
+            Text = HexUpper(Hasher.ComputeHash(Bytes))
+        End Using
+        Return Text
+    End Function
     End Function
 
     ''' <summary>证书是不是自己这套 CA 签发的：链能走到 Kajiuli Root CA，且没有硬错误。</summary>
@@ -420,9 +499,9 @@ Friend Module ModSign
     ''' </summary>
     Private Function CheckRevokedByEmbeddedCrl(Cert As X509Certificate2, ByRef Revoked As Boolean, ByRef UnknownReason As String) As Boolean
         Revoked = False
-        Dim CrlBytes As Byte() = LoadEmbeddedCrl()
+        Dim CrlBytes As Byte() = GetCrlBytes()
         If CrlBytes Is Nothing OrElse CrlBytes.Length = 0 Then
-            UnknownReason = "未内置 CRL"
+            UnknownReason = "没有可用的吊销列表"
             Return False
         End If
         Dim CrlHandle As IntPtr = IntPtr.Zero
@@ -502,6 +581,111 @@ Friend Module ModSign
         Catch
             Return Nothing
         End Try
+    End Function
+
+    '===== 吊销列表：不内置，靠联网下载 + 本地缓存 =====
+    '缓存放 %LOCALAPPDATA%\PCL\Certificate.crl；超过 CrlFreshDays 天就在后台悄悄更新，没网就继续用旧的。
+    Private Const CrlFreshDays As Integer = 7
+    Private ReadOnly CrlCachePath As String = GetCrlCachePath()
+    Private ReadOnly CrlUrls As String() = New String() {
+        "https://certificate.57016298.xyz/certificate.crl",
+        "https://certificate.kajiuli.cn/certificate.crl"}
+
+    Private Function GetCrlCachePath() As String
+        Try
+            Dim Base As String = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+            If Not String.IsNullOrWhiteSpace(Base) Then Return IO.Path.Combine(Base, "PCL", "Certificate.crl")
+        Catch
+        End Try
+        Return IO.Path.Combine(IO.Path.GetTempPath(), "PCL", "Certificate.crl")
+    End Function
+
+    ''' <summary>
+    ''' 取吊销列表：缓存够新直接用；缓存旧了先用旧的、同时后台更新；完全没有缓存才现场下载。
+    ''' 全程拿不到就返回 Nothing，由调用方按“无法确认吊销状态”处理，绝不因此拦住启动。
+    ''' </summary>
+    Private Function GetCrlBytes() As Byte()
+        Dim Cached As Byte() = ReadCrlFile(CrlCachePath)
+        If Cached IsNot Nothing AndAlso IsCrlCacheFresh() Then Return Cached
+        If Cached IsNot Nothing Then
+            '有旧缓存就先拿来用，别为了刷新吊销列表卡住启动
+            RunInNewThread(
+                Sub()
+                    Dim Fresh As Byte() = DownloadCrl()
+                    If Fresh IsNot Nothing Then SaveCrlCache(Fresh) Else Logger.Warn("吊销列表后台更新失败，继续用本地缓存")
+                End Sub, "Refresh CRL")
+            Return Cached
+        End If
+        Dim Downloaded As Byte() = DownloadCrl()
+        If Downloaded IsNot Nothing Then
+            SaveCrlCache(Downloaded)
+            Return Downloaded
+        End If
+        Dim Embedded As Byte() = LoadEmbeddedResource("Certificate.crl")
+        If Embedded IsNot Nothing AndAlso Embedded.Length > 0 Then
+            Logger.Warn("没网也还没缓存过吊销列表，暂时使用内置的那份")
+            Return Embedded
+        End If
+        Logger.Warn("没有任何可用的吊销列表，本次不判定吊销状态")
+        Return Nothing
+    End Function
+
+    Private Function IsCrlCacheFresh() As Boolean
+        Try
+            If Not IO.File.Exists(CrlCachePath) Then Return False
+            Return (Date.Now - IO.File.GetLastWriteTime(CrlCachePath)).TotalDays < CrlFreshDays
+        Catch
+            Return False
+        End Try
+    End Function
+
+    Private Function ReadCrlFile(Path As String) As Byte()
+        Try
+            If IO.File.Exists(Path) Then
+                Dim Data As Byte() = IO.File.ReadAllBytes(Path)
+                If Data.Length > 0 Then Return Data
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "读取吊销列表缓存失败")
+        End Try
+        Return Nothing
+    End Function
+
+    Private Sub SaveCrlCache(Data As Byte())
+        Try
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(CrlCachePath))
+            IO.File.WriteAllBytes(CrlCachePath, Data)
+        Catch ex As Exception
+            Logger.Warn(ex, "写入吊销列表缓存失败")
+        End Try
+    End Sub
+
+    ''' <summary>从证书里的 CRL 分发点下载吊销列表，返回 DER 字节；失败返回 Nothing。</summary>
+    Private Function DownloadCrl() As Byte()
+        For Each Url In CrlUrls
+            Try
+                Using Client As New Net.Http.HttpClient()
+                    Client.Timeout = TimeSpan.FromSeconds(8)
+                    Dim Data As Byte() = Client.GetByteArrayAsync(Url).Result
+                    If Data Is Nothing OrElse Data.Length = 0 Then Continue For
+                    '服务器上放的是 PEM，转成 DER 再交给系统 API
+                    Dim Text As String = Text.Encoding.ASCII.GetString(Data)
+                    If Text.IndexOf("BEGIN X509 CRL", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                        Dim StartIndex As Integer = Text.IndexOf("-----BEGIN X509 CRL-----", StringComparison.OrdinalIgnoreCase)
+                        Dim EndIndex As Integer = Text.IndexOf("-----END X509 CRL-----", StringComparison.OrdinalIgnoreCase)
+                        If StartIndex >= 0 AndAlso EndIndex > StartIndex Then
+                            Dim Body As String = Text.Substring(StartIndex + 24, EndIndex - StartIndex - 24)
+                            Body = Body.Replace(vbCr, "").Replace(vbLf, "").Replace(" ", "").Replace(vbTab, "")
+                            Data = Convert.FromBase64String(Body)
+                        End If
+                    End If
+                    If Data.Length > 0 Then Return Data
+                End Using
+            Catch ex As Exception
+                Logger.Warn(ex, "下载吊销列表失败：" & Url)
+            End Try
+        Next
+        Return Nothing
     End Function
 
     Private Function LoadEmbeddedCrl() As Byte()
