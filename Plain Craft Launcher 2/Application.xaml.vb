@@ -248,6 +248,15 @@ RetryCacheCheck:
             If ErrorText = "" Then Return
             '用 Warn 而不是 Error，避免弹出带「是否反馈此问题」的错误报告框
             Logger.Warn("启动器签名校验未通过：" & ErrorText)
+            '证书过期 = 版本太旧，不是盗版，提示更新就好
+            If ErrorText.StartsWith(ModSign.OldVersionMarker, StringComparison.Ordinal) Then
+                System.Windows.MessageBox.Show(
+                    "你使用的 PCL OS 版本太旧了，请更新到最新版本后再使用。" & vbCrLf & vbCrLf &
+                    "最新版本下载：https://github.com/kajiuli/PCL_OS/releases",
+                    "PCL OS · 请更新版本", MessageBoxButton.OK, MessageBoxImage.Information)
+                Environment.Exit(1)
+                Return
+            End If
             System.Windows.MessageBox.Show(
                 "启动器文件未通过签名校验，可能被改动过，或是被人重新打包的版本（盗版），已停止启动。" & vbCrLf & vbCrLf &
                 "原因：" & ErrorText & vbCrLf & vbCrLf &

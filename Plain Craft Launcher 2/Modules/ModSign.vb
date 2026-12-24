@@ -268,6 +268,9 @@ Friend Module ModSign
     '===== 签发者锁定（离线）=====
     '根证书已经内置在启动器里（Resources/Certificate.cer，SHA1 FC2BC8D2…64C2），
     '下面这张 SKI 就是那张根的 Subject Key Identifier；上面那张签名证书的 AKI 必须与它相同，才算是这张根签发的。
+    '返回值以这个开头时，表示“版本太旧”，不是盗版
+    Friend Const OldVersionMarker As String = "OLD:"
+
     Private Const TrustedRootSki As String = "2C74A1E3969CCCFDDE03F7AECDFDB9942D095755"
 
     ''' <summary>
@@ -349,7 +352,8 @@ Friend Module ModSign
         If State <> 0 Then Return $"文件签名校验失败（0x{State:X8}），文件可能已经被改过"
 
         '2.5 有效期：过期就拦；还没生效一般是系统时间不准，只记日志
-        If Date.Now > Signer.NotAfter Then Return $"签名证书已于 {Signer.NotAfter:yyyy-MM-dd} 过期"
+        '证书过期说明这是个很旧的版本，对用户只说"版本太旧请更新"，不要甩证书术语
+        If Date.Now > Signer.NotAfter Then Return OldVersionMarker
         If Date.Now < Signer.NotBefore Then Logger.Warn($"系统时间早于签名证书的生效时间 {Signer.NotBefore:yyyy-MM-dd}，请检查系统时钟")
 
         '3. 证书是记录在案的那一张，就走离线校验；换了别的证书，就走在线链校验
