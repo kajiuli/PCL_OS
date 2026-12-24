@@ -190,9 +190,9 @@ Friend Module ModSecret
             '顶部条背景
             Dim Brush = New LinearGradientBrush With {.EndPoint = New Point(1, 0), .StartPoint = New Point(0, 0)}
             'Kajiuli 蓝白：顶栏浅色渐变
-            Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor(Color7)})
-            Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor(Color7 * 0.5 + Color8 * 0.5)})
-            Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor(Color8)})
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = CType(Color7, Color)})
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = CType(Color7 * 0.5 + Color8 * 0.5, Color)})
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = CType(Color8, Color)})
             FrmMain.PanTitle.Background = Brush
             FrmMain.PanTitle.Background.Freeze()
             '玻璃质感：卡片与面板半透明，露出模糊后的背景图
@@ -219,8 +219,8 @@ Friend Module ModSecret
                 FrmMain.PanForm.Background = New SolidColorBrush(New MyColor(GlassPanel))
             Else
                 Brush = New LinearGradientBrush With {.EndPoint = New Point(0, 1), .StartPoint = New Point(0, 0)}
-                Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor(Color7)})
-                Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor(Color8)})
+                Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = CType(Color7, Color)})
+                Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = CType(Color8, Color)})
                 FrmMain.PanForm.Background = Brush
             End If
             FrmMain.PanForm.Background.Freeze()
