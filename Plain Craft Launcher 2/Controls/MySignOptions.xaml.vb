@@ -32,61 +32,21 @@ Public Class MySignOptions
             Sub(Sender As Object, User As Boolean) TxtError.Visibility = System.Windows.Visibility.Collapsed
         AddHandler ChkObfuscate.Change,
             Sub(Sender As Object, User As Boolean) TxtError.Visibility = System.Windows.Visibility.Collapsed
-        '确保窗口显示时抢到输入焦点，否则点按钮没反应
+        '确保窗口显示时抢到输入焦点
         AddHandler Me.Loaded,
             Sub()
                 Try
                     Activate()
                     Focus()
-                    Logger.Info($"签名选项窗口已显示：{ActualWidth}x{ActualHeight} IsEnabled={IsEnabled} HitTest={IsHitTestVisible} Active={IsActive}")
-                Catch
-                End Try
-                '0.8 秒后再看一次：布局和动画都稳定了，这时还点不动就说明不是加载期的临时状态
-                RunInNewThread(
-                    Sub()
-                        Threading.Thread.Sleep(800)
-                        RunInUi(
-                            Sub()
-                                Try
-                                    Logger.Info($"签名选项窗口 0.8s：{ActualWidth}x{ActualHeight} IsEnabled={IsEnabled} HitTest={IsHitTestVisible} Active={IsActive} Owner={(If(Owner Is Nothing, "无", "有"))} Focused={(If(Keyboard.FocusedElement Is Nothing, "无", Keyboard.FocusedElement.GetType.Name))}")
-                                Catch
-                                End Try
-                            End Sub)
-                    End Sub, "SignOpt 诊断")
-            End Sub
-
-        '诊断：确认鼠标事件到底有没有到达这个窗口，以及被哪个元素接住
-        AddHandler Me.PreviewMouseDown,
-            Sub(Sender As Object, E As MouseButtonEventArgs)
-                Try
-                    Dim Src As Object = E.OriginalSource
-                    Dim SrcName As String = ""
-                    If TypeOf Src Is FrameworkElement Then SrcName = CType(Src, FrameworkElement).Name
-                    Logger.Info($"签名选项 鼠标按下：{If(Src Is Nothing, "无", Src.GetType.Name)}/{SrcName} 位置={E.GetPosition(Me)}")
                 Catch
                 End Try
             End Sub
-        AddHandler Me.PreviewMouseUp,
-            Sub(Sender As Object, E As MouseButtonEventArgs)
-                Try
-                    Dim Src As Object = E.OriginalSource
-                    Dim SrcName As String = ""
-                    If TypeOf Src Is FrameworkElement Then SrcName = CType(Src, FrameworkElement).Name
-                    Logger.Info($"签名选项 鼠标抬起：{If(Src Is Nothing, "无", Src.GetType.Name)}/{SrcName}")
-                Catch
-                End Try
-            End Sub
-        AddHandler Me.Activated, Sub() Logger.Info("签名选项 窗口已激活")
-        AddHandler Me.Deactivated, Sub() Logger.Info("签名选项 窗口失去激活")
     End Sub
 
     Private Sub PanBack_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
-        '诊断：内容区里的每次按下都会冒泡到这里。如果日志里点复选框也出现这条，
-        '说明 DragMove 把这次点击吃掉了，控件永远收不到抬起
-        Try
-            Logger.Info($"签名选项 拖动区被按下：源={If(e.OriginalSource Is Nothing, "无", e.OriginalSource.GetType.Name)} 位置={e.GetPosition(Me)}")
-        Catch
-        End Try
+        '只有点在窗口底色本身才拖动。控件上的按下如果也走到这里，DragMove 会把鼠标捕获到窗口、
+        '进入拖动循环，控件就收不到 MouseUp，整个窗口的点击都会失效
+        If Not ReferenceEquals(e.OriginalSource, sender) Then Return
         Try
             DragMove()
         Catch
