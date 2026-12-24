@@ -64,10 +64,10 @@
     'UI 建立
     Public Sub New()
         MainChrome = New MyDropShadow With {
-            .Margin = New Thickness(-6, -6, -6, -6 - GetWPFSize(1)), .ShadowRadius = 9, .Opacity = DropShadowIdleOpacity, .CornerRadius = New CornerRadius(12)}
+            .Margin = New Thickness(-6, -6, -6, -6 - GetWPFSize(1)), .ShadowRadius = 9, .Opacity = DropShadowIdleOpacity, .CornerRadius = New CornerRadius(14)}
         MainChrome.SetResourceReference(MyDropShadow.ColorProperty, "ColorObject1")
         Children.Insert(0, MainChrome)
-        MainBorder = New Border With {.CornerRadius = New CornerRadius(12), .BorderThickness = New Thickness(1), .IsHitTestVisible = False}
+        MainBorder = New Border With {.CornerRadius = New CornerRadius(14), .BorderThickness = New Thickness(1), .IsHitTestVisible = False}
         MainBorder.SetResourceReference(Border.BackgroundProperty, "ColorBrushCard")
         MainBorder.SetResourceReference(Border.BorderBrushProperty, "ColorBrushCardBorder")
         Children.Insert(1, MainBorder)

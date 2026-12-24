@@ -5,7 +5,7 @@
     mc:Ignorable="d" x:Class="PageSetupUI"
     PanScroll="PanBack">
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
-        <StackPanel x:Name="PanMain" Margin="25,10">
+        <StackPanel x:Name="PanMain" Margin="25,14">
             <local:MyCard Margin="0,15" Title="基础" x:Name="CardLauncher">
                 <Grid Margin="25,40,25,17">
                     <StackPanel>
@@ -38,7 +38,7 @@
                             <local:MySlider local:SettingService.Key="UiLauncherLight" 
                                             Grid.Row="2" Grid.Column="4" x:Name="SliderLauncherLight" Visibility="Collapsed" MaxValue="40" ValueByKey="5" Margin="0,10,0,0" />
                         </Grid>
-                        <Grid x:Name="PanLauncherTheme" Height="180" Margin="0,0,0,7">
+                        <Grid x:Name="PanLauncherTheme" Height="228" Margin="0,4,0,7">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="Name1" />
                                 <ColumnDefinition />
@@ -58,66 +58,66 @@
                             <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="主题" Margin="0,0,20,0" />
                             <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="隐藏主题" Margin="0,0,20,0" Grid.Row="1" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="0" 
-                                              Grid.Column="1" Grid.Row="0" Text="纪莳蓝" x:Name="RadioLauncherTheme0" />
+                                              Grid.Column="1" Grid.Row="0" Text="纪莳蓝" x:Name="RadioLauncherTheme0" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="1" 
-                                              Grid.Column="2" Grid.Row="0" Text="甜柠青" x:Name="RadioLauncherTheme1" />
+                                              Grid.Column="2" Grid.Row="0" Text="甜柠青" x:Name="RadioLauncherTheme1" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="2" 
-                                              Grid.Column="3" Grid.Row="0" Text="小草绿" x:Name="RadioLauncherTheme2" />
+                                              Grid.Column="3" Grid.Row="0" Text="小草绿" x:Name="RadioLauncherTheme2" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="3" 
-                                              Grid.Column="4" Grid.Row="0" Text="菠萝黄" x:Name="RadioLauncherTheme3" />
+                                              Grid.Column="4" Grid.Row="0" Text="菠萝黄" x:Name="RadioLauncherTheme3" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="4" 
-                                              Grid.Column="5" Grid.Row="0" Text="橡木棕" x:Name="RadioLauncherTheme4" />
+                                              Grid.Column="5" Grid.Row="0" Text="橡木棕" x:Name="RadioLauncherTheme4" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="8" 
-                                              Grid.Column="1" Grid.Row="2" Text="琉璃" x:Name="RadioLauncherTheme8" ToolTip="青碧透亮，像釉面一样反光" />
+                                              Grid.Column="1" Grid.Row="2" Text="琉璃" x:Name="RadioLauncherTheme8" ToolTip="青碧透亮，像釉面一样反光" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="5" 
-                                              Grid.Column="1" Grid.Row="1" Text="玄素黑" x:Name="RadioLauncherTheme5" Opacity="0" ToolTip="灰色是个谎言" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="1" Grid.Row="1" Text="玄素黑" x:Name="RadioLauncherTheme5" Opacity="0" ToolTip="灰色是个谎言" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <local:MyRadioBox Grid.Column="1" Grid.Row="1" Text="玄素黑" x:Name="RadioLauncherTheme5Gray" IsEnabled="False" Opacity="1" />
                             <TextBlock Grid.Column="1" Grid.Row="1" x:Name="LabLauncherTheme5Unlock" Background="{StaticResource ColorBrushSemiTransparent}" ToolTip="灰色是个谎言" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="12" 
-                                              Grid.Column="2" Grid.Row="1" Text="滑稽彩" x:Name="RadioLauncherTheme12" IsEnabled="False" ToolTip="滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="2" Grid.Row="1" Text="滑稽彩" x:Name="RadioLauncherTheme12" IsEnabled="False" ToolTip="滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="6" 
-                                              Grid.Column="3" Grid.Row="1" Text="铁杆粉" x:Name="RadioLauncherTheme6" IsEnabled="False" ToolTip="99 次重逢的喜悦" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="3" Grid.Row="1" Text="铁杆粉" x:Name="RadioLauncherTheme6" IsEnabled="False" ToolTip="99 次重逢的喜悦" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="7" 
-                                              Grid.Column="4" Grid.Row="1" Text="神秘紫" x:Name="RadioLauncherTheme7" IsEnabled="False" ToolTip="072 101 108 112 032 068 101 118 032 048 046 052 046 052" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="4" Grid.Row="1" Text="神秘紫" x:Name="RadioLauncherTheme7" IsEnabled="False" ToolTip="072 101 108 112 032 068 101 118 032 048 046 052 046 052" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="13" 
-                                              Grid.Column="5" Grid.Row="1" Text="欧皇彩" x:Name="RadioLauncherTheme13" IsEnabled="False" ToolTip="这就是传说中的欧皇了吧" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="5" Grid.Row="1" Text="欧皇彩" x:Name="RadioLauncherTheme13" IsEnabled="False" ToolTip="这就是传说中的欧皇了吧" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="10" 
-                                              Grid.Column="2" Grid.Row="2" Text="跳票红" x:Name="RadioLauncherTheme10" IsEnabled="False" ToolTip="进行一次正版登录，支持正版游戏！" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="2" Grid.Row="2" Text="跳票红" x:Name="RadioLauncherTheme10" IsEnabled="False" ToolTip="进行一次正版登录，支持正版游戏！" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="11" 
-                                              Grid.Column="3" Grid.Row="2" Text="极客蓝" x:Name="RadioLauncherTheme11" IsEnabled="False" ToolTip="右键打开解密游戏入口" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="3" Grid.Row="2" Text="极客蓝" x:Name="RadioLauncherTheme11" IsEnabled="False" ToolTip="右键打开解密游戏入口" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <TextBlock Grid.Column="3" Grid.Row="2" x:Name="LabLauncherTheme11Click" Background="{StaticResource ColorBrushSemiTransparent}" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="14" 
-                                              Grid.Column="4" Grid.Row="2" Text="自定义" x:Name="RadioLauncherTheme14" IsEnabled="False" ToolTip="需要解锁五个隐藏主题" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="4" Grid.Row="2" Text="自定义" x:Name="RadioLauncherTheme14" IsEnabled="False" ToolTip="需要解锁五个隐藏主题" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="15" 
-                                              Grid.Column="4" Grid.Row="2" Text="深海蓝" x:Name="RadioLauncherTheme15" ToolTip="沉下去的那种蓝" Visibility="Collapsed" />
+                                              Grid.Column="4" Grid.Row="2" Text="深海蓝" x:Name="RadioLauncherTheme15" ToolTip="沉下去的那种蓝" Visibility="Collapsed" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="16" 
-                                              Grid.Column="1" Grid.Row="3" Text="晚霞橙" x:Name="RadioLauncherTheme16" ToolTip="傍晚六点的天" />
+                                              Grid.Column="1" Grid.Row="3" Text="晚霞橙" x:Name="RadioLauncherTheme16" ToolTip="傍晚六点的天" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="17" 
-                                              Grid.Column="2" Grid.Row="3" Text="樱花粉" x:Name="RadioLauncherTheme17" ToolTip="三月开满的那种" />
+                                              Grid.Column="2" Grid.Row="3" Text="樱花粉" x:Name="RadioLauncherTheme17" ToolTip="三月开满的那种" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="18" 
-                                              Grid.Column="3" Grid.Row="3" Text="苔藓绿" x:Name="RadioLauncherTheme18" ToolTip="石头缝里的绿" />
+                                              Grid.Column="3" Grid.Row="3" Text="苔藓绿" x:Name="RadioLauncherTheme18" ToolTip="石头缝里的绿" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="19" 
-                                              Grid.Column="4" Grid.Row="3" Text="沙丘金" x:Name="RadioLauncherTheme19" ToolTip="晒干的麦子" />
+                                              Grid.Column="4" Grid.Row="3" Text="沙丘金" x:Name="RadioLauncherTheme19" ToolTip="晒干的麦子" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="20" 
-                                              Grid.Column="5" Grid.Row="3" Text="雾蓝灰" x:Name="RadioLauncherTheme20" ToolTip="起雾的清晨" />
+                                              Grid.Column="5" Grid.Row="3" Text="雾蓝灰" x:Name="RadioLauncherTheme20" ToolTip="起雾的清晨" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="21" 
-                                              Grid.Column="1" Grid.Row="4" Text="蜜桃橘" x:Name="RadioLauncherTheme21" ToolTip="咬一口就流汁" />
+                                              Grid.Column="1" Grid.Row="4" Text="蜜桃橘" x:Name="RadioLauncherTheme21" ToolTip="咬一口就流汁" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="22" 
-                                              Grid.Column="2" Grid.Row="4" Text="薄荷青" x:Name="RadioLauncherTheme22" ToolTip="凉丝丝的" />
+                                              Grid.Column="2" Grid.Row="4" Text="薄荷青" x:Name="RadioLauncherTheme22" ToolTip="凉丝丝的" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="23" 
-                                              Grid.Column="3" Grid.Row="4" Text="葡萄紫" x:Name="RadioLauncherTheme23" ToolTip="熟透的那种" />
+                                              Grid.Column="3" Grid.Row="4" Text="葡萄紫" x:Name="RadioLauncherTheme23" ToolTip="熟透的那种" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="24" 
-                                              Grid.Column="4" Grid.Row="4" Text="玻璃" x:Name="RadioLauncherTheme24" ToolTip="几乎透明的一片白，配合背景模糊最好看" />
+                                              Grid.Column="4" Grid.Row="4" Text="玻璃" x:Name="RadioLauncherTheme24" ToolTip="几乎透明的一片白，配合背景模糊最好看" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="25" 
-                                              Grid.Column="5" Grid.Row="4" Text="磨砂玻璃" x:Name="RadioLauncherTheme25" IsEnabled="False" ToolTip="赞助专属，赞助后解锁：雾面玻璃，配合背景模糊" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="5" Grid.Row="4" Text="磨砂玻璃" x:Name="RadioLauncherTheme25" IsEnabled="False" ToolTip="赞助专属，赞助后解锁：雾面玻璃，配合背景模糊" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="26" 
-                                              Grid.Column="1" Grid.Row="5" Text="液态玻璃" x:Name="RadioLauncherTheme26" IsEnabled="False" ToolTip="赞助专属，赞助后解锁：带一点水色的通透" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="1" Grid.Row="5" Text="液态玻璃" x:Name="RadioLauncherTheme26" IsEnabled="False" ToolTip="赞助专属，赞助后解锁：带一点水色的通透" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="27" 
-                                              Grid.Column="2" Grid.Row="5" Text="土豪金" x:Name="RadioLauncherTheme27" IsEnabled="False" ToolTip="赞助专属，赞助后解锁：厚实的金色" ToolTipService.ShowOnDisabled="True" Visibility="Collapsed" />
+                                              Grid.Column="2" Grid.Row="5" Text="土豪金" x:Name="RadioLauncherTheme27" IsEnabled="False" ToolTip="赞助专属，赞助后解锁：厚实的金色" ToolTipService.ShowOnDisabled="True" Visibility="Collapsed" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="9" 
-                                              Grid.Column="2" Grid.Row="5" Text="活跃橙" x:Name="RadioLauncherTheme9" IsEnabled="False" ToolTip="开发者专属，通过「我是开发者」登录后解锁" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="2" Grid.Row="5" Text="活跃橙" x:Name="RadioLauncherTheme9" IsEnabled="False" ToolTip="开发者专属，通过「我是开发者」登录后解锁" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="28" 
-                                              Grid.Column="3" Grid.Row="5" Text="秋仪金" x:Name="RadioLauncherTheme28" IsEnabled="False" ToolTip="赞助专属，购买「秋仪金」皮肤后解锁：秋天的金黄" ToolTipService.ShowOnDisabled="True" />
+                                              Grid.Column="3" Grid.Row="5" Text="秋仪金" x:Name="RadioLauncherTheme28" IsEnabled="False" ToolTip="赞助专属，购买「秋仪金」皮肤后解锁：秋天的金黄" ToolTipService.ShowOnDisabled="True" / Margin="0,0,8,10">
                             <Border x:Name="PanLauncherHide" Grid.RowSpan="6" Grid.ColumnSpan="6" Background="#EEF5F6F8" CornerRadius="8" Visibility="Collapsed" Margin="-4,-24,-4,0">
                                 <StackPanel Margin="14,10" VerticalAlignment="Center">
                                     <TextBlock TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"
