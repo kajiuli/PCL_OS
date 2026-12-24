@@ -151,6 +151,11 @@ Public Class MySkin3D
     ''' </summary>
     Private Sub Build()
         If SkinBitmap Is Nothing OrElse SkinBitmap.Pic Is Nothing Then Return
+        '3D 模型只对奶茶档及以上（含开发者身份）开放
+        If Not ModAfdian.PlanAtLeastMilkTea Then
+            Visibility = Visibility.Collapsed
+            Return
+        End If
         BodyGroup.Children.Clear()
         R_ArmGroup.Children.Clear()
         L_ArmGroup.Children.Clear()

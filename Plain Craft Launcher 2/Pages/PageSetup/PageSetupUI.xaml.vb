@@ -36,6 +36,7 @@
         End If
         '「模拟档位」只给开发者看
         BtnLauncherDevPlan.Visibility = If(ModGithub.GithubDeveloper, Visibility.Visible, Visibility.Collapsed)
+        BtnLauncherDevSign.Visibility = If(ModGithub.GithubDeveloper, Visibility.Visible, Visibility.Collapsed)
         '活跃橙：开发者身份直接可用
         RadioLauncherTheme9.IsEnabled = ModGithub.GithubDeveloper
         RadioLauncherTheme9.ToolTip = If(ModGithub.GithubDeveloper,
@@ -434,6 +435,11 @@ Refresh:
     '开发者模拟档位：选哪个档位就只解锁哪个档位的主题
     Private Sub BtnLauncherDevPlan_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherDevPlan.Click
         ModAfdian.DevPlanInteractive()
+    End Sub
+
+    '开发者：给 exe 签名（YubiKey 等硬件证书）
+    Private Sub BtnLauncherDevSign_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherDevSign.Click
+        ModSign.SignInteractive()
     End Sub
 
     '退出登录：清掉爱发电身份和 GitHub 开发者标记，重新进一遍设置页刷新界面

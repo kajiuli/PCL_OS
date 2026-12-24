@@ -256,6 +256,7 @@
     <Compile Include="Modules\Minecraft\ModCrash.vb" />
     <Compile Include="Modules\ModMusic.vb" />
     <Compile Include="Modules\ModAfdian.vb" />
+    <Compile Include="Modules\ModSign.vb" />
     <Compile Include="Modules\ModGithub.vb" />
     <Compile Include="Modules\ModDevelop.vb" />
     <Compile Include="Modules\Minecraft\ModWatcher.vb" />

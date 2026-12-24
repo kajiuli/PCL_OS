@@ -55,6 +55,24 @@ Friend Module ModAfdian
         End Get
     End Property
 
+    ''' <summary>是否奶茶档及以上（含奶茶、咖啡）；开发者身份也算，方便测试。</summary>
+    Friend ReadOnly Property PlanAtLeastMilkTea As Boolean
+        Get
+            If DevPlanId <> "" Then Return IsMilkTeaOrAbove(DevPlanId)
+            If DonationUnlocked Then
+                '早期只记了「已解锁」没记档位的订单，按最高档放行
+                If DonationPlanId = "" Then Return True
+                Return IsMilkTeaOrAbove(DonationPlanId)
+            End If
+            Return ModGithub.GithubDeveloper
+        End Get
+    End Property
+
+    ''' <summary>奶茶档 ¥13.14 与咖啡档 ¥21.00 的档位 ID。</summary>
+    Private Function IsMilkTeaOrAbove(PlanId As String) As Boolean
+        Return PlanId = "45cb030e29ee11f1beb35254001e7c00" OrElse PlanId = "f1bf65c22aae11f187a552540025c377"
+    End Function
+
     ''' <summary>开发者模拟档位能解锁的主题列表。</summary>
     Friend ReadOnly Property DevPlanThemes As Integer()
         Get
@@ -80,8 +98,19 @@ Friend Module ModAfdian
                 .Checked = (Plan.PlanId = DevPlanId)
             })
         Next
+        '最后一项是「开发者」本身：不模拟任何赞助档位，用来从模拟状态改回来
+        Choices.Add(New MyRadioBox With {
+            .Text = "开发者（不模拟档位，恢复真实身份）",
+            .Checked = (DevPlanId = "")
+        })
         Dim Selected As Integer? = MyMsgBoxSelect(Choices, "选择一个档位来模拟（仅开发者可见）", "模拟", "取消")
         If Selected Is Nothing Then Return
+        If Selected.Value = AfdianPlans.Length Then
+            DevPlanClear()
+            Hint("已切回开发者身份（不再模拟赞助档位）", HintType.Green)
+            RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI))
+            Return
+        End If
         Dim Picked As AfdianPlan = AfdianPlans(Selected.Value)
         Settings.Set("SecretDevPlanId", Picked.PlanId)
         Hint($"已模拟档位「{Picked.DisplayName}」，{If(Picked.Themes.Length = 0, "不解锁主题", "解锁：" & ThemesText(Picked.Themes))}", HintType.Green)
