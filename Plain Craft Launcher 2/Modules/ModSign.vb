@@ -1211,12 +1211,12 @@ Friend Module ModSign
                     Dim Data As Byte() = Client.GetByteArrayAsync(Url).Result
                     If Data Is Nothing OrElse Data.Length = 0 Then Continue For
                     '服务器上放的是 PEM，转成 DER 再交给系统 API
-                    Dim Text As String = Text.Encoding.ASCII.GetString(Data)
-                    If Text.IndexOf("BEGIN X509 CRL", StringComparison.OrdinalIgnoreCase) >= 0 Then
-                        Dim StartIndex As Integer = Text.IndexOf("-----BEGIN X509 CRL-----", StringComparison.OrdinalIgnoreCase)
-                        Dim EndIndex As Integer = Text.IndexOf("-----END X509 CRL-----", StringComparison.OrdinalIgnoreCase)
+                    Dim PemText As String = Text.Encoding.ASCII.GetString(Data)
+                    If PemText.IndexOf("BEGIN X509 CRL", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                        Dim StartIndex As Integer = PemText.IndexOf("-----BEGIN X509 CRL-----", StringComparison.OrdinalIgnoreCase)
+                        Dim EndIndex As Integer = PemText.IndexOf("-----END X509 CRL-----", StringComparison.OrdinalIgnoreCase)
                         If StartIndex >= 0 AndAlso EndIndex > StartIndex Then
-                            Dim Body As String = Text.Substring(StartIndex + 24, EndIndex - StartIndex - 24)
+                            Dim Body As String = PemText.Substring(StartIndex + 24, EndIndex - StartIndex - 24)
                             Body = Body.Replace(vbCr, "").Replace(vbLf, "").Replace(" ", "").Replace(vbTab, "")
                             Data = Convert.FromBase64String(Body)
                         End If
