@@ -11,6 +11,8 @@ Public Class Application
             MeloongCore.Main.Init("PCL")
             MeloongCore.Wpf.Main.Init()
             Logger.Instance = New PclLogger With {.logFolder = Paths.BaseThenName, .MinLevel = If(ModeDebug, LogLevel.Trace, LogLevel.Info)}
+            '启动时校验自身签名：防止被改包，或被别家证书重签
+            CheckSelfSignature()
             '提升主线程优先级
             Thread.CurrentThread.Priority = ThreadPriority.Highest
             '执行开发版测试
@@ -235,6 +237,23 @@ RetryCacheCheck:
         Else
             Logger.Error(ex, $"你的 .NET Framework 版本过低或损坏，请下载并重新安装 .NET Framework 4.8！{vbCrLf}若安装失败，可以先卸载高版本的 .NET Framework 然后再试。", LogBehavior.AlertThenCrash)
         End If
+    End Sub
+
+    ''' <summary>
+    ''' 校验自身 exe 的签名。未签名的开发版直接放行；已签名但校验不过则拒绝启动。
+    ''' </summary>
+    Private Sub CheckSelfSignature()
+        Try
+            Dim ErrorText As String = ModSign.VerifySelfSignature()
+            If ErrorText = "" Then Return
+            Logger.Error("启动器签名校验未通过：" & ErrorText)
+            System.Windows.MessageBox.Show("启动器文件校验未通过，为安全起见已停止启动。" & vbCrLf & vbCrLf & ErrorText,
+                                           "PCL OS", MessageBoxButton.OK, MessageBoxImage.Error)
+            Environment.Exit(1)
+        Catch ex As Exception
+            '校验过程本身出错时不要把人锁在外面
+            Logger.Warn(ex, "检查自身签名出错，已跳过")
+        End Try
     End Sub
 
     '动态 DLL 加载

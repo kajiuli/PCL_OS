@@ -1,6 +1,7 @@
 ﻿Imports System.IO
 Imports System.Collections.Generic
 Imports System.Collections.ObjectModel
+Imports System.Runtime.InteropServices
 Imports System.Text
 Imports System.Diagnostics
 Imports System.Security.Cryptography
@@ -54,13 +55,20 @@ Friend Module ModSign
         Finally
             Store.Close()
         End Try
+        '只留由自己这套 CA（Kajiuli Root CA）签发的证书，别家的证书一律不出现在列表里
+        Dim OwnCaCerts As New List(Of X509Certificate2)
+        For Each Item As X509Certificate2 In Certs
+            If IsCertFromOwnCa(Item) Then OwnCaCerts.Add(Item)
+        Next
+        Certs = OwnCaCerts
+
         Dim TokenCerts As New List(Of X509Certificate2)
         For Each Item As X509Certificate2 In Certs
             If IsTokenCert(Item) Then TokenCerts.Add(Item)
         Next
         If TokenCerts.Count > 0 Then Certs = TokenCerts
         If Certs.Count = 0 Then
-            Hint("没找到能签名的证书。请把代码签名证书装进「当前用户 → 个人」证书存储（YubiKey 用 PIV 槽 9c）。", HintType.Red)
+            Hint("没找到可用的签名证书：签名必须用 Kajiuli Root CA 签发（certificate.crt 那套）的证书，并装进「当前用户 → 个人」证书存储（YubiKey 用 PIV 槽 9c）。", HintType.Red)
             Return
         End If
 
@@ -220,5 +228,264 @@ Friend Module ModSign
     Private Function Escape(Value As String) As String
         Return Value.Replace("'", "''")
     End Function
+
+
+#Region "启动时校验自身签名"
+
+    '可信根：自己这套 CA（也就是 certificate.crt 里那张根证书）
+    Private Const TrustedRootSubject As String = "Kajiuli Root CA"
+    '根证书指纹白名单（大写、不带空格）。留空则只按上面的主体名判断
+    Private ReadOnly TrustedRootThumbs As String() = New String() {"FC2BC8D2360EC99489E961C2B5A3FC43602A64C2"}
+
+    ''' <summary>
+    ''' 校验自身 exe：签名未被篡改、证书链可信、未被吊销。返回空字符串表示通过，否则返回失败原因。
+    ''' 全程离线，不去访问 certificate.kajiuli.cn，免得域名一挂把启动器自己锁死。
+    ''' </summary>
+    Friend Function VerifySelfSignature() As String
+        '应急旁路：签名出问题又不方便重编译时，设环境变量 PCL_SKIP_SIGNCHECK=1 就能跳过
+        If Environment.GetEnvironmentVariable("PCL_SKIP_SIGNCHECK") = "1" Then Return ""
+
+        Dim ExePath As String = ""
+        Try
+            ExePath = Process.GetCurrentProcess().MainModule.FileName
+        Catch
+        End Try
+        If String.IsNullOrWhiteSpace(ExePath) OrElse Not File.Exists(ExePath) Then Return ""
+
+        '1. 有没有签名。未签名（自己的 CI 产物、调试版）放行，只有已签名才做完整校验
+        Dim Signer As X509Certificate2 = Nothing
+        Try
+            Signer = New X509Certificate2(X509Certificate.CreateFromSignedFile(ExePath))
+        Catch
+            Return ""
+        End Try
+
+        '2. 防篡改：Authenticode 摘要与签名结构（只查本地缓存，绝不联网）
+        Dim State As Integer = WinVerifyTrustFile(ExePath)
+        If State <> 0 Then Return $"文件签名校验失败（0x{State:X8}），文件可能已经被改过"
+
+        '3. 链可信：必须由自己的根证书签发
+        Dim ChainError As String = CheckChain(Signer)
+        If ChainError <> "" Then Return ChainError
+
+        '4. 吊销：用内置的 CRL 离线判断
+        Dim Revoked As Boolean = False
+        Dim UnknownReason As String = ""
+        If CheckRevokedByEmbeddedCrl(Signer, Revoked, UnknownReason) AndAlso Revoked Then
+            Return "签名证书已在吊销列表里"
+        End If
+        Return ""
+    End Function
+
+    ''' <summary>证书是不是自己这套 CA 签发的：链能走到 Kajiuli Root CA，且没有硬错误。</summary>
+    Friend Function IsCertFromOwnCa(Cert As X509Certificate2) As Boolean
+        Return CheckChain(Cert) = ""
+    End Function
+
+    ''' <summary>证书链必须走到自己的可信根；离线、根没装、时钟偏差这类软错误不拦。</summary>
+    Private Function CheckChain(Cert As X509Certificate2) As String
+        Using Chain As New X509Chain()
+            Chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck '吊销交给内置 CRL 单独判断
+            '根证书没装进本机存储时，用内置的根证书补上，保证换台机器也能验
+            Dim RootCertBuilt As X509Certificate2 = LoadEmbeddedRootCert()
+            If RootCertBuilt IsNot Nothing Then Chain.ChainPolicy.ExtraStore.Add(RootCertBuilt)
+            Dim Built As Boolean
+            Try
+                Built = Chain.Build(Cert)
+            Catch ex As Exception
+                Return "无法校验证书链：" & ex.Message
+            End Try
+            If Chain.ChainElements.Count = 0 Then Return "无法构建证书链"
+
+            Dim RootCert As X509Certificate2 = Chain.ChainElements(Chain.ChainElements.Count - 1).Certificate
+            If TrustedRootThumbs.Length > 0 Then
+                Dim Matched As Boolean = False
+                For Each Thumb As String In TrustedRootThumbs
+                    If String.Equals(RootCert.Thumbprint, Thumb.Replace(" ", ""), StringComparison.OrdinalIgnoreCase) Then Matched = True
+                Next
+                If Not Matched Then Return "证书链的根不在信任列表里"
+            ElseIf RootCert.Subject.IndexOf(TrustedRootSubject, StringComparison.OrdinalIgnoreCase) < 0 Then
+                Return "证书不是由 " & TrustedRootSubject & " 签发的"
+            End If
+
+            If Built Then Return ""
+            '构建失败时只放行软错误，其余硬错误一律拒绝
+            For Each Item As X509ChainStatus In Chain.ChainStatus
+                Select Case Item.Status
+                    Case X509ChainStatusFlags.NoError, X509ChainStatusFlags.UntrustedRoot,
+                         X509ChainStatusFlags.PartialChain, X509ChainStatusFlags.NotTimeValid,
+                         X509ChainStatusFlags.NotTimeNested, X509ChainStatusFlags.RevocationStatusUnknown,
+                         X509ChainStatusFlags.OfflineRevocation
+                        '根证书没装进存储、离线、系统时间有偏差：不该因此拦住自己人
+                    Case Else
+                        Return "证书链校验失败：" & Item.Status.ToString()
+                End Select
+            Next
+            Return ""
+        End Using
+    End Function
+
+    ''' <summary>
+    ''' 用内置的 certificate.crl 判断证书是否被吊销。返回 False 表示无法判断（没内置 CRL、解析失败等）。
+    ''' </summary>
+    Private Function CheckRevokedByEmbeddedCrl(Cert As X509Certificate2, ByRef Revoked As Boolean, ByRef UnknownReason As String) As Boolean
+        Revoked = False
+        Dim CrlBytes As Byte() = LoadEmbeddedCrl()
+        If CrlBytes Is Nothing OrElse CrlBytes.Length = 0 Then
+            UnknownReason = "未内置 CRL"
+            Return False
+        End If
+        Dim CrlHandle As IntPtr = IntPtr.Zero
+        Try
+            CrlHandle = CertCreateCRLContext(X509_ASN_ENCODING Or PKCS_7_ASN_ENCODING, CrlBytes, CrlBytes.Length)
+            If CrlHandle = IntPtr.Zero Then
+                UnknownReason = "CRL 解析失败"
+                Return False
+            End If
+            Dim Entry As IntPtr = IntPtr.Zero
+            If CertFindCertificateInCRL(Cert.Handle, CrlHandle, 0, IntPtr.Zero, Entry) Then
+                Revoked = True
+                Return True
+            End If
+            Dim Err As Integer = Marshal.GetLastWin32Error()
+            If Err = CRYPT_E_NOT_FOUND_SIGNED Then
+                Revoked = False
+                Return True
+            End If
+            UnknownReason = $"CRL 查询异常（0x{Err:X8}）"
+            Return False
+        Catch ex As Exception
+            UnknownReason = "CRL 查询出错：" & ex.Message
+            Return False
+        Finally
+            If CrlHandle <> IntPtr.Zero Then CertFreeCRLContext(CrlHandle)
+        End Try
+    End Function
+
+    'CRYPT_E_NOT_FOUND 的带符号 32 位值
+    Private Const CRYPT_E_NOT_FOUND_SIGNED As Integer = -2146885628
+
+    ''' <summary>读取内置资源，没有就返回 Nothing。</summary>
+    Private Function LoadEmbeddedResource(FileName As String) As Byte()
+        Try
+            Dim Info As System.Windows.Resources.StreamResourceInfo =
+                System.Windows.Application.GetResourceStream(New Uri("Resources/" & FileName, UriKind.Relative))
+            If Info Is Nothing Then Return Nothing
+            Using Source = Info.Stream
+                Using Memory As New MemoryStream()
+                    Source.CopyTo(Memory)
+                    Return Memory.ToArray()
+                End Using
+            End Using
+        Catch
+            Return Nothing
+        End Try
+    End Function
+
+    Private Function LoadEmbeddedCrl() As Byte()
+        Return LoadEmbeddedResource("Certificate.crl")
+    End Function
+
+    ''' <summary>内置的根证书，用于根证书没装进本机存储时也能验链。</summary>
+    Private Function LoadEmbeddedRootCert() As X509Certificate2
+        Try
+            Dim Raw As Byte() = LoadEmbeddedResource("Certificate.cer")
+            If Raw Is Nothing OrElse Raw.Length = 0 Then Return Nothing
+            Return New X509Certificate2(Raw)
+        Catch
+            Return Nothing
+        End Try
+    End Function
+
+#End Region
+
+#Region "Win32 互操作"
+
+    Private Const WTD_UI_NONE As Integer = 2
+    Private Const WTD_REVOKE_NONE As Integer = 0
+    Private Const WTD_CHOICE_FILE As Integer = 1
+    Private Const WTD_STATEACTION_VERIFY As Integer = 1
+    Private Const WTD_STATEACTION_CLOSE As Integer = 2
+    Private Const WTD_SAFER_FLAG As Integer = &H100
+    Private Const WTD_CACHE_ONLY_URL_RETRIEVAL As Integer = &H1000
+    Private Const X509_ASN_ENCODING As Integer = 1
+    Private Const PKCS_7_ASN_ENCODING As Integer = &H10000
+
+    <StructLayout(LayoutKind.Sequential, CharSet:=CharSet.Unicode)>
+    Private Structure WinTrustFileInfo
+        Public cbStruct As Integer
+        Public pcwszFilePath As IntPtr
+        Public hFile As IntPtr
+        Public pgKnownSubject As IntPtr
+    End Structure
+
+    <StructLayout(LayoutKind.Sequential, CharSet:=CharSet.Unicode)>
+    Private Structure WinTrustData
+        Public cbStruct As Integer
+        Public pPolicyCallbackData As IntPtr
+        Public pSIPClientData As IntPtr
+        Public dwUIChoice As Integer
+        Public fdwRevocationChecks As Integer
+        Public dwUnionChoice As Integer
+        Public pFile As IntPtr
+        Public dwStateAction As Integer
+        Public hWVTStateData As IntPtr
+        Public pwszURLReference As IntPtr
+        Public dwProvFlags As Integer
+        Public dwUIContext As Integer
+    End Structure
+
+    <DllImport("wintrust.dll", CharSet:=CharSet.Unicode, ExactSpelling:=True)>
+    Private Function WinVerifyTrust(hwnd As IntPtr, pgActionID As IntPtr, pWVTData As IntPtr) As Integer
+    End Function
+
+    <DllImport("crypt32.dll", SetLastError:=True)>
+    Private Function CertCreateCRLContext(dwCertEncodingType As Integer, pbCrlEncoded As Byte(), pcbCrlEncoded As Integer) As IntPtr
+    End Function
+
+    <DllImport("crypt32.dll", SetLastError:=True)>
+    Private Function CertFindCertificateInCRL(pCert As IntPtr, pCrlContext As IntPtr, dwFlags As Integer, pvReserved As IntPtr, ByRef ppCrlEntry As IntPtr) As Boolean
+    End Function
+
+    <DllImport("crypt32.dll", SetLastError:=True)>
+    Private Function CertFreeCRLContext(pCrlContext As IntPtr) As Boolean
+    End Function
+
+    ''' <summary>验证文件的 Authenticode 签名，返回 0 表示通过。</summary>
+    Private Function WinVerifyTrustFile(FilePath As String) As Integer
+        Dim FileInfo As New WinTrustFileInfo With {
+            .cbStruct = Marshal.SizeOf(GetType(WinTrustFileInfo)),
+            .pcwszFilePath = Marshal.StringToHGlobalUni(FilePath)}
+        Dim Data As New WinTrustData With {
+            .cbStruct = Marshal.SizeOf(GetType(WinTrustData)),
+            .dwUIChoice = WTD_UI_NONE,
+            .fdwRevocationChecks = WTD_REVOKE_NONE,
+            .dwUnionChoice = WTD_CHOICE_FILE,
+            .pFile = Marshal.AllocHGlobal(Marshal.SizeOf(GetType(WinTrustFileInfo))),
+            .dwStateAction = WTD_STATEACTION_VERIFY,
+            .dwProvFlags = WTD_SAFER_FLAG Or WTD_CACHE_ONLY_URL_RETRIEVAL}
+        Dim ActionId As New Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE")
+        Dim ActionPtr As IntPtr = Marshal.AllocHGlobal(Marshal.SizeOf(GetType(Guid)))
+        Dim DataPtr As IntPtr = Marshal.AllocHGlobal(Marshal.SizeOf(GetType(WinTrustData)))
+        Try
+            Marshal.StructureToPtr(FileInfo, Data.pFile, False)
+            Marshal.StructureToPtr(Data, DataPtr, False)
+            Marshal.StructureToPtr(ActionId, ActionPtr, False)
+            Dim Result As Integer = WinVerifyTrust(IntPtr.Zero, ActionPtr, DataPtr)
+            '关闭状态，释放 CryptoAPI 内部句柄
+            Dim Closing As WinTrustData = DirectCast(Marshal.PtrToStructure(DataPtr, GetType(WinTrustData)), WinTrustData)
+            Closing.dwStateAction = WTD_STATEACTION_CLOSE
+            Marshal.StructureToPtr(Closing, DataPtr, False)
+            WinVerifyTrust(IntPtr.Zero, ActionPtr, DataPtr)
+            Return Result
+        Finally
+            Marshal.FreeHGlobal(Data.pFile)
+            Marshal.FreeHGlobal(DataPtr)
+            Marshal.FreeHGlobal(ActionPtr)
+            Marshal.FreeHGlobal(FileInfo.pcwszFilePath)
+        End Try
+    End Function
+
+#End Region
 
 End Module
