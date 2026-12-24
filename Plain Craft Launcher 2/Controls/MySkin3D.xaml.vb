@@ -1,11 +1,12 @@
 ﻿Imports System.Windows.Media.Media3D
 
 ''' <summary>
-''' 以 3D 方式渲染玩家皮肤，并播放走路的摆臂摆腿动画。
+''' 以 3D 方式渲染玩家皮肤，播放走路的摆臂摆腿动画，并支持鼠标拖动转视角。
 ''' </summary>
 Public Class MySkin3D
 
     '模型尺寸以皮肤像素为单位，整体高 32 像素
+    Private Const PivotY As Double = 16 '整体旋转的支点高度
 
     Private _Loader As LoaderTask(Of (String, String), String)
     Private SkinBitmap As MyBitmap
@@ -20,6 +21,8 @@ Public Class MySkin3D
     Private L_ArmRotation As New AxisAngleRotation3D(New Vector3D(1, 0, 0), 0)
     Private R_LegRotation As New AxisAngleRotation3D(New Vector3D(1, 0, 0), 0)
     Private L_LegRotation As New AxisAngleRotation3D(New Vector3D(1, 0, 0), 0)
+    Private YawRotation As New AxisAngleRotation3D(New Vector3D(0, 1, 0), -24)
+    Private PitchRotation As New AxisAngleRotation3D(New Vector3D(1, 0, 0), 0)
 
     Private Phase As Double = -Math.PI / 2
     Private LastTick As Integer = 0
@@ -50,15 +53,18 @@ Public Class MySkin3D
         YawGroup.Children.Add(L_ArmGroup)
         YawGroup.Children.Add(R_LegGroup)
         YawGroup.Children.Add(L_LegGroup)
-        '略微侧转，避免完全正对镜头
-        YawGroup.Transform = New RotateTransform3D(New AxisAngleRotation3D(New Vector3D(0, 1, 0), -24), 0, 16, 0)
+        '整体的左右 / 上下转视角
+        Dim WholeTransform As New Transform3DGroup
+        WholeTransform.Children.Add(New RotateTransform3D(PitchRotation, 0, PivotY, 0))
+        WholeTransform.Children.Add(New RotateTransform3D(YawRotation, 0, PivotY, 0))
+        YawGroup.Transform = WholeTransform
         RootGroup.Children.Add(YawGroup)
         Dim Model As New ModelVisual3D With {.Content = RootGroup}
         View.Children.Add(Model)
         '相机
         View.Camera = New PerspectiveCamera With {
             .FieldOfView = 32,
-            .Position = New Point3D(0, 16, 50),
+            .Position = New Point3D(0, PivotY, 50),
             .LookDirection = New Vector3D(0, 0, -50),
             .UpDirection = New Vector3D(0, 1, 0),
             .NearPlaneDistance = 5,
@@ -68,7 +74,7 @@ Public Class MySkin3D
     End Sub
 
     ''' <summary>
-    ''' 皮肤加载器。加载完成后自动建模。
+    ''' 皮肤加载器。切换登录方式时重新指定。
     ''' </summary>
     Public Sub SetLoader(Source As LoaderTask(Of (String, String), String))
         If Source Is Nothing Then Return
@@ -104,6 +110,42 @@ Public Class MySkin3D
         LoadFromAddress(_Loader.Output)
     End Sub
 
+#Region "拖动视角"
+
+    Private IsDragging As Boolean = False
+    Private DragStart As Point
+    Private DragYaw As Double = -24
+    Private DragPitch As Double = 0
+
+    Private Sub PanBack_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs) Handles Me.MouseLeftButtonDown
+        IsDragging = True
+        DragStart = e.GetPosition(Me)
+        DragYaw = YawRotation.Angle
+        DragPitch = PitchRotation.Angle
+        CaptureMouse()
+        e.Handled = True
+    End Sub
+
+    Private Sub PanBack_MouseMove(sender As Object, e As MouseEventArgs) Handles Me.MouseMove
+        If Not IsDragging Then Return
+        Dim NowPos As Point = e.GetPosition(Me)
+        YawRotation.Angle = DragYaw + (NowPos.X - DragStart.X) * 0.8
+        PitchRotation.Angle = Math.Max(-35, Math.Min(35, DragPitch + (NowPos.Y - DragStart.Y) * 0.4))
+    End Sub
+
+    Private Sub PanBack_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs) Handles Me.MouseLeftButtonUp
+        If Not IsDragging Then Return
+        IsDragging = False
+        ReleaseMouseCapture()
+        e.Handled = True
+    End Sub
+
+    Private Sub PanBack_MouseLeave(sender As Object, e As MouseEventArgs) Handles Me.MouseLeave
+        If IsDragging AndAlso Not IsMouseCaptured Then IsDragging = False
+    End Sub
+
+#End Region
+
 #Region "建模"
 
     ''' <summary>
@@ -120,22 +162,16 @@ Public Class MySkin3D
         'WPF 的 3D 贴图不支持逐像素透明，未烘焙的叠加层会把透明像素画成纯黑，
         '所以这里先把帽子 / 外套 / 袖子 / 裤子层混合进基础层
         Dim Baked As System.Drawing.Bitmap = BakeOverlay(SkinBitmap.Pic)
-        Dim Brush As Brush = New ImageBrush(CType(New MyBitmap(Baked), ImageSource)) With {
-            .ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
-            .Viewbox = New Rect(0, 0, 1, 1),
-            .Stretch = Stretch.Fill,
-            .TileMode = TileMode.None
-        }
-        Dim TexW As Double = Baked.Width
-        Dim TexH As Double = Baked.Height
+        Dim Source As BitmapSource = CType(CType(New MyBitmap(Baked), ImageSource), BitmapSource)
+        Source.Freeze()
         Dim IsSlim As Boolean = IsSlimSkin()
 
         '头
-        AddBox(BodyGroup, Brush, TexW, TexH, 8, 8, 8, 0, 24, 0,
+        AddBox(BodyGroup, Source, 8, 8, 8, 0, 24, 0,
                Face(8, 8, 8, 8), Face(24, 8, 8, 8), Face(0, 8, 8, 8), Face(16, 8, 8, 8),
                Face(8, 0, 8, 8), Face(16, 0, 8, 8))
         '身体
-        AddBox(BodyGroup, Brush, TexW, TexH, 8, 12, 4, 0, 12, 0,
+        AddBox(BodyGroup, Source, 8, 12, 4, 0, 12, 0,
                Face(20, 20, 8, 12), Face(32, 20, 8, 12), Face(16, 20, 4, 12), Face(28, 20, 4, 12),
                Face(20, 16, 8, 4), Face(28, 16, 8, 4))
 
@@ -143,32 +179,32 @@ Public Class MySkin3D
         Dim ArmW As Double = If(IsSlim, 3, 4)
         Dim ArmCX As Double = -(4 + ArmW / 2)
         If IsSlim Then
-            AddBox(R_ArmGroup, Brush, TexW, TexH, 3, 12, 4, ArmCX, 12, 0,
+            AddBox(R_ArmGroup, Source, 3, 12, 4, ArmCX, 12, 0,
                    Face(44, 20, 3, 12), Face(51, 20, 3, 12), Face(40, 20, 4, 12), Face(47, 20, 4, 12),
                    Face(44, 16, 3, 4), Face(47, 16, 3, 4))
         Else
-            AddBox(R_ArmGroup, Brush, TexW, TexH, 4, 12, 4, ArmCX, 12, 0,
+            AddBox(R_ArmGroup, Source, 4, 12, 4, ArmCX, 12, 0,
                    Face(44, 20, 4, 12), Face(52, 20, 4, 12), Face(40, 20, 4, 12), Face(48, 20, 4, 12),
                    Face(44, 16, 4, 4), Face(48, 16, 4, 4))
         End If
 
         '左臂
         If IsSlim Then
-            AddBox(L_ArmGroup, Brush, TexW, TexH, 3, 12, 4, 4 + ArmW / 2, 12, 0,
+            AddBox(L_ArmGroup, Source, 3, 12, 4, 4 + ArmW / 2, 12, 0,
                    Face(36, 52, 3, 12), Face(43, 52, 3, 12), Face(32, 52, 4, 12), Face(39, 52, 4, 12),
                    Face(36, 48, 3, 4), Face(39, 48, 3, 4))
         Else
-            AddBox(L_ArmGroup, Brush, TexW, TexH, 4, 12, 4, 6, 12, 0,
+            AddBox(L_ArmGroup, Source, 4, 12, 4, 6, 12, 0,
                    Face(36, 52, 4, 12), Face(44, 52, 4, 12), Face(32, 52, 4, 12), Face(40, 52, 4, 12),
                    Face(36, 48, 4, 4), Face(40, 48, 4, 4))
         End If
 
         '右腿
-        AddBox(R_LegGroup, Brush, TexW, TexH, 4, 12, 4, -2, 0, 0,
+        AddBox(R_LegGroup, Source, 4, 12, 4, -2, 0, 0,
                Face(4, 20, 4, 12), Face(12, 20, 4, 12), Face(0, 20, 4, 12), Face(8, 20, 4, 12),
                Face(4, 16, 4, 4), Face(8, 16, 4, 4))
         '左腿
-        AddBox(L_LegGroup, Brush, TexW, TexH, 4, 12, 4, 2, 0, 0,
+        AddBox(L_LegGroup, Source, 4, 12, 4, 2, 0, 0,
                Face(20, 52, 4, 12), Face(28, 52, 4, 12), Face(16, 52, 4, 12), Face(24, 52, 4, 12),
                Face(20, 48, 4, 4), Face(24, 48, 4, 4))
 
@@ -262,50 +298,59 @@ Public Class MySkin3D
         End Try
     End Function
 
-    Private Function Face(X As Integer, Y As Integer, W As Integer, H As Integer) As Rect
-        Return New Rect(X, Y, W, H)
+    Private Function Face(X As Integer, Y As Integer, W As Integer, H As Integer) As Int32Rect
+        Return New Int32Rect(X, Y, W, H)
     End Function
 
     ''' <summary>
     ''' 添加一个长方体。CX 为水平中心，BottomY 为底部高度，Z 以 0 为中心。
-    ''' Rects 顺序：前、后、左、右、顶、底。
+    ''' 区域顺序：前、后、左、右、顶、底。
     ''' </summary>
-    Private Sub AddBox(Parent As Model3DGroup, Brush As Brush, TexW As Double, TexH As Double,
+    Private Sub AddBox(Parent As Model3DGroup, Source As BitmapSource,
                        W As Double, H As Double, D As Double, CX As Double, BottomY As Double, CZ As Double,
-                       Front As Rect, Back As Rect, LeftFace As Rect, RightFace As Rect, Top As Rect, Bottom As Rect)
+                       Front As Int32Rect, Back As Int32Rect, LeftFace As Int32Rect, RightFace As Int32Rect,
+                       Top As Int32Rect, Bottom As Int32Rect)
         Dim X0 As Double = CX - W / 2, X1 As Double = CX + W / 2
         Dim Y0 As Double = BottomY, Y1 As Double = BottomY + H
         Dim Z0 As Double = CZ - D / 2, Z1 As Double = CZ + D / 2
         '前
-        AddQuad(Parent, Brush, TexW, TexH, Front,
+        AddQuad(Parent, Source, Front,
                 New Point3D(X0, Y0, Z1), New Point3D(X1, Y0, Z1), New Point3D(X1, Y1, Z1), New Point3D(X0, Y1, Z1))
         '后
-        AddQuad(Parent, Brush, TexW, TexH, Back,
+        AddQuad(Parent, Source, Back,
                 New Point3D(X1, Y0, Z0), New Point3D(X0, Y0, Z0), New Point3D(X0, Y1, Z0), New Point3D(X1, Y1, Z0))
         '右（朝 +X）
-        AddQuad(Parent, Brush, TexW, TexH, RightFace,
+        AddQuad(Parent, Source, RightFace,
                 New Point3D(X1, Y0, Z1), New Point3D(X1, Y0, Z0), New Point3D(X1, Y1, Z0), New Point3D(X1, Y1, Z1))
         '左（朝 -X）
-        AddQuad(Parent, Brush, TexW, TexH, LeftFace,
+        AddQuad(Parent, Source, LeftFace,
                 New Point3D(X0, Y0, Z0), New Point3D(X0, Y0, Z1), New Point3D(X0, Y1, Z1), New Point3D(X0, Y1, Z0))
         '顶
-        AddQuad(Parent, Brush, TexW, TexH, Top,
+        AddQuad(Parent, Source, Top,
                 New Point3D(X0, Y1, Z1), New Point3D(X1, Y1, Z1), New Point3D(X1, Y1, Z0), New Point3D(X0, Y1, Z0))
         '底
-        AddQuad(Parent, Brush, TexW, TexH, Bottom,
+        AddQuad(Parent, Source, Bottom,
                 New Point3D(X0, Y0, Z0), New Point3D(X1, Y0, Z0), New Point3D(X1, Y0, Z1), New Point3D(X0, Y0, Z1))
     End Sub
 
-    Private Sub AddQuad(Parent As Model3DGroup, Brush As Brush, TexW As Double, TexH As Double, Area As Rect,
+    ''' <summary>
+    ''' 用裁剪出的单一面贴图铺一个四边形：贴图本身就是这一面，不再依赖 Viewbox。
+    ''' </summary>
+    Private Sub AddQuad(Parent As Model3DGroup, Source As BitmapSource, Area As Int32Rect,
                         P0 As Point3D, P1 As Point3D, P2 As Point3D, P3 As Point3D)
-        Dim U0 As Double = Area.X / TexW
-        Dim U1 As Double = (Area.X + Area.Width) / TexW
-        Dim V0 As Double = Area.Y / TexH
-        Dim V1 As Double = (Area.Y + Area.Height) / TexH
+        Dim CropX As Integer = Math.Max(0, Math.Min(Area.X, Source.PixelWidth - 1))
+        Dim CropY As Integer = Math.Max(0, Math.Min(Area.Y, Source.PixelHeight - 1))
+        Dim CropW As Integer = Math.Max(1, Math.Min(Area.Width, Source.PixelWidth - CropX))
+        Dim CropH As Integer = Math.Max(1, Math.Min(Area.Height, Source.PixelHeight - CropY))
+        Dim Brush As New ImageBrush(New CroppedBitmap(Source, New Int32Rect(CropX, CropY, CropW, CropH))) With {
+            .Stretch = Stretch.Fill,
+            .TileMode = TileMode.None
+        }
+        Brush.Freeze()
         Dim Mesh As New MeshGeometry3D
         Mesh.Positions = New Point3DCollection From {P0, P1, P2, P3}
         Mesh.TextureCoordinates = New PointCollection From {
-            New Point(U0, V1), New Point(U1, V1), New Point(U1, V0), New Point(U0, V0)}
+            New Point(0, 1), New Point(1, 1), New Point(1, 0), New Point(0, 0)}
         Mesh.TriangleIndices = New Int32Collection From {0, 1, 2, 0, 2, 3}
         Dim Material As New DiffuseMaterial(Brush)
         Parent.Children.Add(New GeometryModel3D(Mesh, Material) With {.BackMaterial = Material})
