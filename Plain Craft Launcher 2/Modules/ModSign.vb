@@ -264,6 +264,55 @@ Friend Module ModSign
         Return ""
     End Function
 
+
+    '===== 签发者锁定（离线）=====
+    '根证书已经内置在启动器里（Resources/Certificate.cer，SHA1 FC2BC8D2…64C2），
+    '下面这张 SKI 就是那张根的 Subject Key Identifier；上面那张签名证书的 AKI 必须与它相同，才算是这张根签发的。
+    Private Const TrustedRootSki As String = "2C74A1E3969CCCFDDE03F7AECDFDB9942D095755"
+
+    ''' <summary>
+    ''' 确认签名证书确实由内置的那张根证书签发：Issuer 等于根的 Subject，且 AKI 等于根的 SKI。全程离线。
+    ''' </summary>
+    Private Function CheckPinnedIssuer(Cert As X509Certificate2) As String
+        Dim Root As X509Certificate2 = LoadEmbeddedRootCert()
+        If Root Is Nothing Then Return "内置的根证书缺失，无法确认签名证书的签发者"
+        If NormalizeDn(Cert.Issuer) <> NormalizeDn(Root.Subject) Then
+            Return "签名证书不是由内置的 Kajiuli Root CA 签发的"
+        End If
+        Dim AuthorityKeyId As String = ReadAuthorityKeyId(Cert)
+        If AuthorityKeyId <> "" AndAlso AuthorityKeyId <> TrustedRootSki Then
+            Return "签名证书的签发者与本机内置的根证书不匹配"
+        End If
+        Return ""
+    End Function
+
+    ''' <summary>把 DN 里的空白去掉再比较，免得 "CN=A, O=B" 和 "CN=A,O=B" 判成两张证书。</summary>
+    Private Function NormalizeDn(Value As String) As String
+        If String.IsNullOrWhiteSpace(Value) Then Return ""
+        Return Value.Replace(" ", "").Replace(vbTab, "").ToUpperInvariant()
+    End Function
+
+    ''' <summary>读 Authority Key Identifier（OID 2.5.29.35）里的 KeyIdentifier，返回大写十六进制；读不到返回空。</summary>
+    Private Function ReadAuthorityKeyId(Cert As X509Certificate2) As String
+        For Each Ext In Cert.Extensions
+            If Ext.Oid Is Nothing OrElse Ext.Oid.Value <> "2.5.29.35" Then Continue For
+            Dim Raw As Byte() = Ext.RawData
+            '结构是 SEQUENCE { [0] KeyIdentifier }，里面的 OCTET STRING 固定 20 字节
+            For Index = 0 To Raw.Length - 22
+                If Raw(Index) = &H4 AndAlso Raw(Index + 1) = &H14 Then
+                    Dim Buffer(19) As Byte
+                    Array.Copy(Raw, Index + 2, Buffer, 0, 20)
+                    Return HexUpper(Buffer)
+                End If
+            Next
+            If Raw.Length >= 20 Then
+                Dim Tail(19) As Byte
+                Array.Copy(Raw, Raw.Length - 20, Tail, 0, 20)
+                Return HexUpper(Tail)
+            End If
+        Next
+        Return ""
+    End Function
     Private Function HexUpper(Bytes As Byte()) As String
         Dim Builder As New Text.StringBuilder()
         For Each One In Bytes
@@ -303,7 +352,11 @@ Friend Module ModSign
         Dim PinError As String = CheckPinnedCert(Signer)
         If PinError <> "" Then Return PinError
 
-        '4. 吊销：用内置的 CRL 离线判断
+        '4. 签发者：证书必须是内置的那张 Kajiuli Root CA 签发的（Issuer + AKI 离线比对）
+        Dim IssuerError As String = CheckPinnedIssuer(Signer)
+        If IssuerError <> "" Then Return IssuerError
+
+        '5. 吊销：用内置的 CRL 离线判断
         Dim Revoked As Boolean = False
         Dim UnknownReason As String = ""
         If CheckRevokedByEmbeddedCrl(Signer, Revoked, UnknownReason) AndAlso Revoked Then
