@@ -88,7 +88,7 @@
         </Rectangle>
         <Border Margin="8" x:Name="BorderForm">
             <Border.Clip>
-                <RectangleGeometry x:Name="RectForm" RadiusX="6" RadiusY="6" />
+                <RectangleGeometry x:Name="RectForm" RadiusX="16" RadiusY="16" />
             </Border.Clip>
             <Grid x:Name="PanForm" SnapsToDevicePixels="False" UseLayoutRounding="False">
                 <Grid.RowDefinitions>
@@ -97,7 +97,12 @@
                 </Grid.RowDefinitions>
                 <Canvas x:Name="ImgBack" IsHitTestVisible="False" Grid.Row="1" RenderOptions.BitmapScalingMode="LowQuality"
                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                <Grid Grid.Row="1" ClipToBounds="True" IsHitTestVisible="False">
+                    <Ellipse Width="560" Height="560" Fill="#3AC6E4FF" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-300,-200,0" />
+                    <Ellipse Width="420" Height="420" Fill="#2AC6E4FF" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-180,0,0,-220" />
+                </Grid>
                 <Grid x:Name="PanTitle" Height="52">
+                    <Rectangle x:Name="RectTitleLine" Height="1" VerticalAlignment="Bottom" Fill="#E1EDF9" IsHitTestVisible="False" />
                     <Grid.Background>
                         <LinearGradientBrush EndPoint="1,0" StartPoint="0,0">
                             <GradientStop Color="#FFEAF5FF" Offset="0"/>
