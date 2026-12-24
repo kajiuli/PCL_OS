@@ -102,13 +102,13 @@
                     <Ellipse Width="420" Height="420" Fill="#2AC6E4FF" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-180,0,0,-220" />
                 </Grid>
                 <Grid x:Name="PanTitle" Height="52">
-                    <Rectangle x:Name="RectTitleLine" Height="1" VerticalAlignment="Bottom" Fill="#E1EDF9" IsHitTestVisible="False" />
                     <Grid.Background>
                         <LinearGradientBrush EndPoint="1,0" StartPoint="0,0">
                             <GradientStop Color="#FFEAF5FF" Offset="0"/>
                             <GradientStop Color="#FFF7FBFF" Offset="1"/>
                         </LinearGradientBrush>
                     </Grid.Background>
+                    <Rectangle x:Name="RectTitleLine" Height="1" VerticalAlignment="Bottom" Fill="#E1EDF9" IsHitTestVisible="False" />
                     <local:MyImage x:Name="ImgTitle" IsHitTestVisible="False" Stretch="UniformToFill" IsEnabled="False" RenderOptions.BitmapScalingMode="LowQuality" />
                     <local:MyIconButton x:Name="BtnTitleClose" HorizontalAlignment="Right" Height="28" VerticalAlignment="Center" Width="28" Margin="0,0,12,0" Theme="Color" 
                                        LogoScale="0.72" Logo="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
