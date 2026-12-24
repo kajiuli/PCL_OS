@@ -7,6 +7,7 @@ Public Class MySkin3D
 
     '模型尺寸以皮肤像素为单位，整体高 32 像素
     Private Const PivotY As Double = 16 '整体旋转的支点高度
+    Private Const TexScale As Integer = 8 '贴图放大倍数，减轻 3D 线性过滤带来的模糊
 
     Private _Loader As LoaderTask(Of (String, String), String)
     Private SkinBitmap As MyBitmap
@@ -162,9 +163,17 @@ Public Class MySkin3D
         'WPF 的 3D 贴图不支持逐像素透明，未烘焙的叠加层会把透明像素画成纯黑，
         '所以这里先把帽子 / 外套 / 袖子 / 裤子层混合进基础层
         Dim Baked As System.Drawing.Bitmap = BakeOverlay(SkinBitmap.Pic)
-        Dim Source As BitmapSource = CType(CType(New MyBitmap(Baked), ImageSource), BitmapSource)
+        '放大后再贴，避免 64 像素的贴图被线性过滤糊成一片
+        Dim Big As New System.Drawing.Bitmap(64 * TexScale, 64 * TexScale, System.Drawing.Imaging.PixelFormat.Format32bppArgb)
+        Using g As System.Drawing.Graphics = System.Drawing.Graphics.FromImage(Big)
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None
+            g.DrawImage(Baked, New System.Drawing.Rectangle(0, 0, 64 * TexScale, 64 * TexScale))
+        End Using
+        Dim Source As BitmapSource = CType(CType(New MyBitmap(Big), ImageSource), BitmapSource)
         Source.Freeze()
-        Dim IsSlim As Boolean = IsSlimSkin()
+        Dim IsSlim As Boolean = IsSlimSkin(Baked)
 
         '头
         AddBox(BodyGroup, Source, 8, 8, 8, 0, 24, 0,
@@ -212,15 +221,23 @@ Public Class MySkin3D
     End Sub
 
     ''' <summary>
-    ''' 把叠加层按透明度混合进基础层，返回一张不含透明的贴图。
+    ''' 把皮肤统一到 64x64（部分皮肤文件是放大过的），再把叠加层按透明度混合进基础层。
     ''' </summary>
     Private Function BakeOverlay(Source As System.Drawing.Bitmap) As System.Drawing.Bitmap
-        Dim W As Integer = Source.Width, H As Integer = Source.Height
-        Dim Result As New System.Drawing.Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppArgb)
+        Dim IsLegacy As Boolean = Source.Height < Source.Width '64x32 的老皮肤
+        Dim Result As New System.Drawing.Bitmap(64, 64, System.Drawing.Imaging.PixelFormat.Format32bppArgb)
         Using g As System.Drawing.Graphics = System.Drawing.Graphics.FromImage(Result)
-            g.DrawImageUnscaled(Source, 0, 0)
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None
+            g.DrawImage(Source, New System.Drawing.Rectangle(0, 0, 64, 64))
         End Using
-        If H < 64 Then Return Result '旧版 64x32 皮肤没有叠加层
+        If IsLegacy Then
+            '老皮肤没有左臂左腿，用右边镜像一份
+            MirrorCopy(Result, 40, 16, 16, 16, 32, 48)
+            MirrorCopy(Result, 0, 16, 16, 16, 16, 48)
+            Return Result
+        End If
         '头（叠加层在 y+32）
         BlendLayer(Result, 8, 8, 8, 8, 0, 32)
         BlendLayer(Result, 24, 8, 8, 8, 0, 32)
@@ -267,6 +284,23 @@ Public Class MySkin3D
     End Function
 
     ''' <summary>
+    ''' 把一块区域左右镜像复制到目标位置。
+    ''' </summary>
+    Private Sub MirrorCopy(Bmp As System.Drawing.Bitmap, SX As Integer, SY As Integer, W As Integer, H As Integer, DX As Integer, DY As Integer)
+        Dim Buffer(W - 1, H - 1) As System.Drawing.Color
+        For y As Integer = 0 To H - 1
+            For x As Integer = 0 To W - 1
+                Buffer(x, y) = Bmp.GetPixel(SX + x, SY + y)
+            Next
+        Next
+        For y As Integer = 0 To H - 1
+            For x As Integer = 0 To W - 1
+                Bmp.SetPixel(DX + (W - 1 - x), DY + y, Buffer(x, y))
+            Next
+        Next
+    End Sub
+
+    ''' <summary>
     ''' 把偏移区域内的非透明像素混合到目标矩形。
     ''' </summary>
     Private Sub BlendLayer(Bmp As System.Drawing.Bitmap, BX As Integer, BY As Integer, W As Integer, H As Integer, OX As Integer, OY As Integer)
@@ -289,10 +323,9 @@ Public Class MySkin3D
     ''' <summary>
     ''' 判断是否为 3 像素细臂皮肤：细臂在 (47,20) 处是透明的。
     ''' </summary>
-    Private Function IsSlimSkin() As Boolean
+    Private Function IsSlimSkin(Baked As System.Drawing.Bitmap) As Boolean
         Try
-            If SkinBitmap.Pic.Height < 64 Then Return False
-            Return SkinBitmap.Pic.GetPixel(47, 20).A = 0
+            Return Baked.GetPixel(47, 20).A = 0
         Catch
             Return False
         End Try
@@ -338,10 +371,10 @@ Public Class MySkin3D
     ''' </summary>
     Private Sub AddQuad(Parent As Model3DGroup, Source As BitmapSource, Area As Int32Rect,
                         P0 As Point3D, P1 As Point3D, P2 As Point3D, P3 As Point3D)
-        Dim CropX As Integer = Math.Max(0, Math.Min(Area.X, Source.PixelWidth - 1))
-        Dim CropY As Integer = Math.Max(0, Math.Min(Area.Y, Source.PixelHeight - 1))
-        Dim CropW As Integer = Math.Max(1, Math.Min(Area.Width, Source.PixelWidth - CropX))
-        Dim CropH As Integer = Math.Max(1, Math.Min(Area.Height, Source.PixelHeight - CropY))
+        Dim CropX As Integer = Math.Max(0, Math.Min(Area.X * TexScale, Source.PixelWidth - 1))
+        Dim CropY As Integer = Math.Max(0, Math.Min(Area.Y * TexScale, Source.PixelHeight - 1))
+        Dim CropW As Integer = Math.Max(1, Math.Min(Area.Width * TexScale, Source.PixelWidth - CropX))
+        Dim CropH As Integer = Math.Max(1, Math.Min(Area.Height * TexScale, Source.PixelHeight - CropY))
         Dim Brush As New ImageBrush(New CroppedBitmap(Source, New Int32Rect(CropX, CropY, CropW, CropH))) With {
             .Stretch = Stretch.Fill,
             .TileMode = TileMode.None
