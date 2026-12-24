@@ -279,7 +279,8 @@ Friend Module ModSign
 
     '===== 混淆（ConfuserEx CLI）=====
     Private Const ConfuserZipUrl As String = "https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
-    Private Const ConfuserZipUrlBackup As String = "https://gh-proxy.com/https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
+    Private Const ConfuserZipMirrorGhproxy As String = "https://gh-proxy.com/https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
+    Private Const ConfuserZipMirrorGhfast As String = "https://ghfast.top/https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
 
     Private Function GetConfuserDir() As String
         Dim Base As String = ""
@@ -298,18 +299,24 @@ Friend Module ModSign
         If IO.File.Exists(Cli) Then Return Cli
         Dim ZipPath As String = IO.Path.Combine(IO.Path.GetTempPath(), "ConfuserEx-CLI.zip")
         Dim Downloaded As Boolean = False
-        For Each Url As String In New String() {ConfuserZipUrl, ConfuserZipUrlBackup}
-            Try
-                RunInUi(Sub() Hint("正在下载 ConfuserEx（约 2 MB）…", HintType.Blue))
-                If IO.File.Exists(ZipPath) Then IO.File.Delete(ZipPath)
-                NetDownloadByLoader(Url, ZipPath)
-                If IO.File.Exists(ZipPath) AndAlso New IO.FileInfo(ZipPath).Length > 100000 Then
-                    Downloaded = True
-                    Exit For
-                End If
-            Catch ex As Exception
-                Logger.Warn(ex, "下载 ConfuserEx 失败：" & Url)
-            End Try
+        '先走加速镜像，GitHub 直连放最后：国内直连常常在传输中被中断（0x80072EFF）
+        Dim Urls As String() = {ConfuserZipMirrorGhproxy, ConfuserZipMirrorGhfast, ConfuserZipUrl}
+        For Each Url As String In Urls
+            '同一个地址再试一次，偶发的连接中断重试往往就过了
+            For Attempt As Integer = 1 To 2
+                Try
+                    RunInUi(Sub() Hint("正在下载 ConfuserEx（约 2 MB）…", HintType.Blue))
+                    If IO.File.Exists(ZipPath) Then IO.File.Delete(ZipPath)
+                    NetDownloadByLoader(Url, ZipPath)
+                    If IO.File.Exists(ZipPath) AndAlso New IO.FileInfo(ZipPath).Length > 100000 Then
+                        Downloaded = True
+                        Exit For
+                    End If
+                Catch ex As Exception
+                    Logger.Warn(ex, "下载 ConfuserEx 失败（第 " & Attempt & " 次）：" & Url)
+                End Try
+            Next
+            If Downloaded Then Exit For
         Next
         If Not Downloaded Then Return ""
         Try
@@ -347,13 +354,15 @@ Friend Module ModSign
             Dim ProjPath As String = IO.Path.Combine(WorkDir, "confuse.crproj")
             Dim Q As String = Chr(34)
             Dim Xml As New Text.StringBuilder()
+            '注意顺序：ConfuserEx 1.6 用 schema 校验工程文件，rule 必须写在 module 之前，
+            '反过来会报“project 的子元素 rule 无效，应为 module、probePath、plugin”
             Xml.AppendLine("<project outputDir=" & Q & EscapeXml(OutDir) & Q & " baseDir=" & Q & EscapeXml(IO.Path.GetDirectoryName(Target)) & Q & " xmlns=" & Q & "http://confuser.codeplex.com" & Q & ">")
-            Xml.AppendLine("  <module path=" & Q & EscapeXml(IO.Path.GetFileName(Target)) & Q & " />")
             Xml.AppendLine("  <rule pattern=" & Q & "true" & Q & " inherit=" & Q & "false" & Q & ">")
             For Each Protection As String In Protections
                 Xml.AppendLine("    <protection id=" & Q & Protection & Q & " />")
             Next
             Xml.AppendLine("  </rule>")
+            Xml.AppendLine("  <module path=" & Q & EscapeXml(IO.Path.GetFileName(Target)) & Q & " />")
             Xml.AppendLine("</project>")
             IO.File.WriteAllText(ProjPath, Xml.ToString(), Text.Encoding.UTF8)
 

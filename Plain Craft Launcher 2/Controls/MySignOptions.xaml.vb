@@ -41,6 +41,53 @@ Public Class MySignOptions
                 Catch
                 End Try
             End Sub
+
+        LoadSavedOptions()
+    End Sub
+
+    '记住上次勾了什么，下次打开直接沿用，省得每次重选
+    Private Shared Function GetOptionsIni() As String
+        Dim Base As String = ""
+        Try
+            Base = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+        Catch
+        End Try
+        If String.IsNullOrWhiteSpace(Base) Then Base = IO.Path.GetTempPath()
+        Return IO.Path.Combine(Base, "PCL", "SignOptions.ini")
+    End Function
+
+    Private Sub LoadSavedOptions()
+        Try
+            Dim Ini As String = GetOptionsIni()
+            If Not IO.File.Exists(Ini) Then Return
+            '版本号输入框不恢复，它每次按目标 exe 的实际版本预填，记旧的会填错
+            ChkVersion.Checked = ReadIni(Ini, "Version", "0") = "1"
+            ChkObfuscate.Checked = ReadIni(Ini, "Obfuscate", "1") = "1"
+            ChkConstants.Checked = ReadIni(Ini, "Constants", "1") = "1"
+            ChkCtrlFlow.Checked = ReadIni(Ini, "CtrlFlow", "1") = "1"
+            ChkResources.Checked = ReadIni(Ini, "Resources", "1") = "1"
+            ChkAntiDebug.Checked = ReadIni(Ini, "AntiDebug", "0") = "1"
+            ChkAntiTamper.Checked = ReadIni(Ini, "AntiTamper", "0") = "1"
+            ChkExportHash.Checked = ReadIni(Ini, "ExportHash", "0") = "1"
+        Catch ex As Exception
+            Logger.Warn(ex, "读取签名选项失败")
+        End Try
+    End Sub
+
+    Private Sub SaveOptions()
+        Try
+            Dim Ini As String = GetOptionsIni()
+            WriteIni(Ini, "Version", If(ChkVersion.Checked, "1", "0"))
+            WriteIni(Ini, "Obfuscate", If(ChkObfuscate.Checked, "1", "0"))
+            WriteIni(Ini, "Constants", If(ChkConstants.Checked, "1", "0"))
+            WriteIni(Ini, "CtrlFlow", If(ChkCtrlFlow.Checked, "1", "0"))
+            WriteIni(Ini, "Resources", If(ChkResources.Checked, "1", "0"))
+            WriteIni(Ini, "AntiDebug", If(ChkAntiDebug.Checked, "1", "0"))
+            WriteIni(Ini, "AntiTamper", If(ChkAntiTamper.Checked, "1", "0"))
+            WriteIni(Ini, "ExportHash", If(ChkExportHash.Checked, "1", "0"))
+        Catch ex As Exception
+            Logger.Warn(ex, "保存签名选项失败")
+        End Try
     End Sub
 
     Private Sub PanBack_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
@@ -92,6 +139,7 @@ Public Class MySignOptions
             ShowError("勾了加密，但一项都没选，至少要选一项。")
             Return
         End If
+        SaveOptions()
         DialogResult = True
     End Sub
 
