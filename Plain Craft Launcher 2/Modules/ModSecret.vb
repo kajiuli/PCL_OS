@@ -67,20 +67,18 @@ Friend Module ModSecret
     Public Sub ThemeRefresh(Optional NewTheme As Integer = -1)
         Try
             If ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
-            If NewTheme >= 0 Then
-                ThemeNow = NewTheme
-                ApplyThemePreset(NewTheme)
-            End If
+            If NewTheme >= 0 Then ThemeNow = NewTheme
 
-            Color1 = New MyColor().FromHSL2(ColorHue, ColorSat * 0.2, 25 + ColorLightAdjust * 0.3)
-            Color2 = New MyColor().FromHSL2(ColorHue, ColorSat, 45 + ColorLightAdjust)
-            Color3 = New MyColor().FromHSL2(ColorHue, ColorSat, 55 + ColorLightAdjust)
-            Color4 = New MyColor().FromHSL2(ColorHue, ColorSat, 65 + ColorLightAdjust)
-            Color5 = New MyColor().FromHSL2(ColorHue, ColorSat, 80 + ColorLightAdjust * 0.4)
-            Color6 = New MyColor().FromHSL2(ColorHue, ColorSat, 91 + ColorLightAdjust * 0.1)
-            Color7 = New MyColor().FromHSL2(ColorHue, ColorSat, 95)
-            Color8 = New MyColor().FromHSL2(ColorHue, ColorSat, 97)
-            ColorBg0 = Color4 * 0.4 + Color5 * 0.4 + ColorGray4 * 0.2
+            'Kajiuli 蓝白：直接给定色板，不再由色相推算
+            Color1 = New MyColor("#14304D")
+            Color2 = New MyColor("#1D5AAE")
+            Color3 = New MyColor("#2A6FD6")
+            Color4 = New MyColor("#4B8CE0")
+            Color5 = New MyColor("#8FBCF0")
+            Color6 = New MyColor("#C6E4FF")
+            Color7 = New MyColor("#E3F1FF")
+            Color8 = New MyColor("#F2F8FF")
+            ColorBg0 = New MyColor("#C6E4FF")
             ColorBg1 = New MyColor(190, Color7)
 
             ColorSemiTransparent = New MyColor(1, Color8)
@@ -155,81 +153,16 @@ Friend Module ModSecret
         End Try
     End Sub
 
-    ''' <summary>
-    ''' 按主题编号设置色相 / 饱和度，供 ThemeRefresh 计算整套颜色。
-    ''' </summary>
-    Private Sub ApplyThemePreset(Id As Integer)
-        Select Case Id
-            Case 0 '龙猫蓝
-                ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0
-            Case 1 '甜柠青
-                ColorHue = 168 : ColorSat = 70 : ColorLightAdjust = 0
-            Case 2 '小草绿
-                ColorHue = 118 : ColorSat = 55 : ColorLightAdjust = 2
-            Case 3 '菠萝黄
-                ColorHue = 42 : ColorSat = 88 : ColorLightAdjust = 0
-            Case 4 '橡木棕
-                ColorHue = 22 : ColorSat = 45 : ColorLightAdjust = -2
-            Case 5 '玄素黑
-                ColorHue = 210 : ColorSat = 0 : ColorLightAdjust = 0
-            Case 6 '铁杆粉
-                ColorHue = 330 : ColorSat = 70 : ColorLightAdjust = 0
-            Case 7 '神秘紫
-                ColorHue = 268 : ColorSat = 62 : ColorLightAdjust = -2
-            Case 8 '琉璃
-                ColorHue = 184 : ColorSat = 72 : ColorLightAdjust = 2
-            Case 9 '活跃橙（开发者专属，GitHub 验证通过才可选）
-                ColorHue = 30 : ColorSat = 90 : ColorLightAdjust = 0
-            Case 28 '秋仪金（赞助专属：购买「秋仪金」皮肤商品后解锁）
-                ColorHue = 40 : ColorSat = 78 : ColorLightAdjust = -2
-            Case 15 '深海蓝
-                ColorHue = 220 : ColorSat = 65 : ColorLightAdjust = -6
-            Case 16 '晚霞橙
-                ColorHue = 24 : ColorSat = 85 : ColorLightAdjust = 0
-            Case 17 '樱花粉
-                ColorHue = 340 : ColorSat = 60 : ColorLightAdjust = 3
-            Case 18 '苔藓绿
-                ColorHue = 138 : ColorSat = 42 : ColorLightAdjust = -2
-            Case 19 '沙丘金
-                ColorHue = 45 : ColorSat = 38 : ColorLightAdjust = -5
-            Case 20 '雾蓝灰
-                ColorHue = 205 : ColorSat = 20 : ColorLightAdjust = -3
-            Case 21 '蜜桃橘
-                ColorHue = 12 : ColorSat = 76 : ColorLightAdjust = 4
-            Case 22 '薄荷青
-                ColorHue = 152 : ColorSat = 52 : ColorLightAdjust = 3
-            Case 23 '葡萄紫
-                ColorHue = 292 : ColorSat = 55 : ColorLightAdjust = -2
-            Case 24 '玻璃
-                ColorHue = 205 : ColorSat = 10 : ColorLightAdjust = 6
-            Case 25 '磨砂玻璃
-                ColorHue = 212 : ColorSat = 6 : ColorLightAdjust = 3
-            Case 26 '液态玻璃
-                ColorHue = 190 : ColorSat = 26 : ColorLightAdjust = 5
-            Case 27 '土豪金
-                ColorHue = 45 : ColorSat = 80 : ColorLightAdjust = -3
-            Case 10 '跳票红
-                ColorHue = 2 : ColorSat = 80 : ColorLightAdjust = 0
-            Case 11 '极客蓝
-                ColorHue = 205 : ColorSat = 95 : ColorLightAdjust = -3
-            Case 12, 13 '滑稽彩 / 欧皇彩
-                ColorHue = New Random().Next(0, 360) : ColorSat = 85 : ColorLightAdjust = 0
-            Case Else '自定义或未知主题，回落到默认蓝
-                ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0
-        End Select
-        ColorHueTopbarDelta = 0
-    End Sub
-
     Public Sub ThemeRefreshMain()
         RunInUi(
         Sub()
             If Not FrmMain.IsLoaded Then Return
             '顶部条背景
             Dim Brush = New LinearGradientBrush With {.EndPoint = New Point(1, 0), .StartPoint = New Point(0, 0)}
-            Dim Deltas = ColorHueTopbarDelta.Switch(Function(d) New Integer() {-d, 0, d}, Function(d) d)
-            Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor().FromHSL2(ColorHue + Deltas(0), ColorSat, 48 + ColorLightAdjust)})
-            Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor().FromHSL2(ColorHue + Deltas(1), ColorSat, 54 + ColorLightAdjust)})
-            Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL2(ColorHue + Deltas(2), ColorSat, 48 + ColorLightAdjust)})
+            'Kajiuli 蓝白：顶栏浅色渐变
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor("#EAF5FF")})
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor("#F2F9FF")})
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor("#F7FBFF")})
             FrmMain.PanTitle.Background = Brush
             FrmMain.PanTitle.Background.Freeze()
             '玻璃质感：卡片与面板半透明，露出模糊后的背景图
@@ -249,19 +182,16 @@ Friend Module ModSecret
                     Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#CCFFFFFF"))
                 Case Else
                     Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#FCFFFFFF"))
-                    Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#ECEEF2"))
+                    Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#DCEBFB"))
             End Select
             '主页面背景
             If GlassPanel <> "" Then
                 FrmMain.PanForm.Background = New SolidColorBrush(New MyColor(GlassPanel))
-            ElseIf Settings.Get(Of Boolean)("UiBackgroundColorful") Then
-                Brush = New LinearGradientBrush With {.EndPoint = New Point(0.1, 1), .StartPoint = New Point(0.9, 0)}
-                Brush.GradientStops.Add(New GradientStop With {.Offset = -0.1, .Color = New MyColor().FromHSL2(ColorHue - 15, ColorSat * 0.8, 91)})
-                Brush.GradientStops.Add(New GradientStop With {.Offset = 0.4, .Color = New MyColor().FromHSL2(ColorHue, ColorSat * 0.8, 91)})
-                Brush.GradientStops.Add(New GradientStop With {.Offset = 1.1, .Color = New MyColor().FromHSL2(ColorHue + 15, ColorSat * 0.8, 91)})
-                FrmMain.PanForm.Background = Brush
             Else
-                FrmMain.PanForm.Background = New MyColor(245, 245, 245)
+                Brush = New LinearGradientBrush With {.EndPoint = New Point(0, 1), .StartPoint = New Point(0, 0)}
+                Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor("#EAF5FF")})
+                Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor("#F7FBFF")})
+                FrmMain.PanForm.Background = Brush
             End If
             FrmMain.PanForm.Background.Freeze()
         End Sub)
