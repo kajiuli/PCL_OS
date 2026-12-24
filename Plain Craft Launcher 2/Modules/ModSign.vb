@@ -64,17 +64,30 @@ Friend Module ModSign
             Return
         End If
 
-        '3. 选证书
+        '3. 选证书：默认选中上次用过的证书，找不到才退回第一张
+        Dim LastThumb As String = Settings.Get("SecretSignCertThumb")
+        Dim DefaultIndex As Integer = 0
+        If Not String.IsNullOrWhiteSpace(LastThumb) Then
+            For i = 0 To Certs.Count - 1
+                If String.Equals(Certs(i).Thumbprint, LastThumb, StringComparison.OrdinalIgnoreCase) Then
+                    DefaultIndex = i
+                    Exit For
+                End If
+            Next
+        End If
         Dim Choices As New List(Of IMyRadio)
-        For Each Item As X509Certificate2 In Certs
+        For i = 0 To Certs.Count - 1
+            Dim Item As X509Certificate2 = Certs(i)
             Choices.Add(New MyRadioBox With {
                 .Text = CertTitle(Item),
-                .Checked = (Choices.Count = 0)
+                .Checked = (i = DefaultIndex)
             })
         Next
         Dim Selected As Integer? = MyMsgBoxSelect(Choices, "选择签名证书", "签名", "取消")
         If Selected Is Nothing Then Return
         Dim Picked As X509Certificate2 = Certs(Selected.Value)
+        '记住这次的选择，下次直接默认它
+        Settings.Set("SecretSignCertThumb", Picked.Thumbprint)
 
         '4. 正在运行的启动器自己改不了：复制成带版本号的副本，直接签副本（不用等它退出）
         Dim SignTarget As String = Target
