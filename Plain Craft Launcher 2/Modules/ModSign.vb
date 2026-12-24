@@ -113,11 +113,8 @@ Friend Module ModSign
             If Not String.IsNullOrWhiteSpace(Fv) Then TargetVersion = Fv
         Catch
         End Try
+        '不设 Owner：主窗体若处于禁用状态，挂着它的窗口会跟着不可交互（表现为"看得见、什么都点不动"）
         Dim Opt As New MySignOptions(TargetVersion)
-        Try
-            Opt.Owner = FrmMain
-        Catch
-        End Try
         Opt.ShowDialog()
         If Opt.DialogResult <> True Then Return
 

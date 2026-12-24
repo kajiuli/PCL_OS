@@ -38,8 +38,21 @@ Public Class MySignOptions
                 Try
                     Activate()
                     Focus()
+                    Logger.Info($"签名选项窗口已显示：{ActualWidth}x{ActualHeight} IsEnabled={IsEnabled} HitTest={IsHitTestVisible} Active={IsActive}")
                 Catch
                 End Try
+                '0.8 秒后再看一次：布局和动画都稳定了，这时还点不动就说明不是加载期的临时状态
+                RunInNewThread(
+                    Sub()
+                        Threading.Thread.Sleep(800)
+                        RunInUi(
+                            Sub()
+                                Try
+                                    Logger.Info($"签名选项窗口 0.8s：{ActualWidth}x{ActualHeight} IsEnabled={IsEnabled} HitTest={IsHitTestVisible} Active={IsActive} Owner={(If(Owner Is Nothing, "无", "有"))} Focused={(If(Keyboard.FocusedElement Is Nothing, "无", Keyboard.FocusedElement.GetType.Name))}")
+                                Catch
+                                End Try
+                            End Sub)
+                    End Sub, "SignOpt 诊断")
             End Sub
     End Sub
 
