@@ -101,7 +101,14 @@ Friend Module ModSign
             If FrmMain IsNot Nothing Then FrmMain.IsEnabled = True
         Catch
         End Try
-        Dim Opt As New MySignOptions(VersionBaseName)
+        '默认值按目标 exe 自己的版本号填：改版本号是"同长度替换"，拿启动器的版本预填会长度对不上
+        Dim TargetVersion As String = VersionBaseName
+        Try
+            Dim Fv As String = FileVersionInfo.GetVersionInfo(Target).FileVersion
+            If Not String.IsNullOrWhiteSpace(Fv) Then TargetVersion = Fv
+        Catch
+        End Try
+        Dim Opt As New MySignOptions(TargetVersion)
         Try
             Opt.Owner = FrmMain
         Catch
@@ -716,9 +723,19 @@ Friend Module ModSign
                 .RedirectStandardError = True
             }
             Using P As Process = Process.Start(Info)
-                P.StandardOutput.ReadToEnd()
-                P.StandardError.ReadToEnd()
-                P.WaitForExit()
+                '必须异步读：先同步读完 stdout 再读 stderr，一旦 stderr 把管道写满就会互相等死
+                Dim OutTask As System.Threading.Tasks.Task(Of String) = P.StandardOutput.ReadToEndAsync()
+                Dim ErrTask As System.Threading.Tasks.Task(Of String) = P.StandardError.ReadToEndAsync()
+                '智能卡弹框卡住不出结果时不能无限等，超时就杀掉
+                If Not P.WaitForExit(180000) Then
+                    Try
+                        P.Kill()
+                    Catch
+                    End Try
+                    Return "签名超时：3 分钟没有返回。可能有个系统弹框在等你处理（插好 YubiKey、输入 PIN 或点掉它），请重试一次"
+                End If
+                OutTask.Wait(2000)
+                ErrTask.Wait(2000)
             End Using
 
             If Not File.Exists(ResultPath) Then Return "没拿到签名结果，可能被安全软件拦下了"
