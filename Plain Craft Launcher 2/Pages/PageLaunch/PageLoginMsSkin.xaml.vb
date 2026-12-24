@@ -51,6 +51,7 @@
         Settings.Set("CacheMsV2Name", "")
         Settings.Set("CacheMsV2Expires", 0L)
         McLoginMsLoader.Cancel()
+        If FrmLaunchRight IsNot Nothing Then FrmLaunchRight.Skin3D.Clear()
         FrmLaunchLeft.RefreshPage(False, True)
     End Sub
 

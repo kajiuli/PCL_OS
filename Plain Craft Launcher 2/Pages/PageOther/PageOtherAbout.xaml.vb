@@ -5,8 +5,13 @@
 
         '重复加载部分
         PanBack.ScrollToHome()
-        '开发者工具：通过 GitHub 开发者验证后才显示
-        CardDeveloper.Visibility = If(ModGithub.GithubDeveloper, Visibility.Visible, Visibility.Collapsed)
+        '开发者工具：卡片常驻，未验证只给验证按钮，验证后给工具按钮
+        Dim IsDev As Boolean = ModGithub.GithubDeveloper
+        CardDeveloper.Visibility = Visibility.Visible
+        BtnDeveloperVerify.Visibility = If(IsDev, Visibility.Collapsed, Visibility.Visible)
+        BtnDeveloperDevPlan.Visibility = If(IsDev, Visibility.Visible, Visibility.Collapsed)
+        BtnDeveloperSign.Visibility = If(IsDev, Visibility.Visible, Visibility.Collapsed)
+        BtnDeveloperExportSkin.Visibility = If(IsDev, Visibility.Visible, Visibility.Collapsed)
 
         '非重复加载部分
         If IsLoaded Then Return
@@ -31,6 +36,15 @@
     '开发者：用本机证书给 exe 签名
     Private Sub BtnDeveloperSign_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnDeveloperSign.Click
         ModSign.SignInteractive()
+    End Sub
+
+    '开发者：走 GitHub Device Flow 验证身份
+    Private Sub BtnDeveloperVerify_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnDeveloperVerify.Click
+        RunInThread(
+            Sub()
+                GithubStartDeviceAuth()
+                RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Other, FormMain.PageSubType.OtherAbout))
+            End Sub)
     End Sub
 
     '开发者：导出当前 3D 控件读到的皮肤原图

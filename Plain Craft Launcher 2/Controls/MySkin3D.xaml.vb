@@ -146,6 +146,14 @@ Public Class MySkin3D
 
 #Region "建模"
 
+    ''' <summary>清空模型并隐藏（退出登录时用），避免残留上一个账号的皮肤。</summary>
+    Public Sub Clear()
+        IsWalking = False
+        SkinBitmap = Nothing
+        BodyGroup.Children.Clear()
+        Visibility = Collapsed
+    End Sub
+
     ''' <summary>开发者排查用：把控件当前拿到的皮肤原图存到桌面。</summary>
     Public Sub ExportSkin()
         Try
@@ -187,6 +195,8 @@ Public Class MySkin3D
         '半透明叠加层（刘海、阴影）先按 alpha 混进基础层，眼睛之类才不会被盖掉
         Dim Baked As System.Drawing.Bitmap = NormalizeSkin(SkinBitmap.Pic)
         BakeAll(Baked, Normal)
+        '头部第二层（头发/面纱）整层混进头部贴图：不透明处盖住、透明处保留原脸
+        BakeHead(Baked, Normal)
         Dim BaseSource As BitmapSource = ToSource(Baked)
         Dim OuterSource As BitmapSource = ToSource(Outer)
         Dim IsSlim As Boolean = IsSlimSkin(Normal)
@@ -195,7 +205,7 @@ Public Class MySkin3D
         '头（叠加层在原图右侧 +32 处）
         AddPart(BodyGroup, 8, 8, 8, 0, 24, 0, 32, 0, BaseSource, OuterSource, Normal,
                 Face(8, 8, 8, 8), Face(24, 8, 8, 8), Face(0, 8, 8, 8), Face(16, 8, 8, 8),
-                Face(8, 0, 8, 8), Face(16, 0, 8, 8))
+                Face(8, 0, 8, 8), Face(16, 0, 8, 8), NoShell:=True)
         '身体
         AddPart(BodyGroup, 8, 12, 4, 0, 12, 0, 0, 16, BaseSource, OuterSource, Normal,
                 Face(20, 20, 8, 12), Face(32, 20, 8, 12), Face(16, 20, 4, 12), Face(28, 20, 4, 12),
@@ -246,8 +256,11 @@ Public Class MySkin3D
                         CX As Double, BottomY As Double, CZ As Double, OX As Integer, OY As Integer,
                         BaseSource As BitmapSource, OuterSource As BitmapSource, CheckBmp As System.Drawing.Bitmap,
                         Front As Int32Rect, Back As Int32Rect, LeftFace As Int32Rect, RightFace As Int32Rect,
-                        Top As Int32Rect, Bottom As Int32Rect)
+                        Top As Int32Rect, Bottom As Int32Rect, Optional NoShell As Boolean = False)
         AddBox(Target, BaseSource, W, H, D, CX, BottomY, CZ, Front, Back, LeftFace, RightFace, Top, Bottom)
+        '头这类脸部细节密集的部位不再叠加几何外壳，第二层直接烘焙进贴图，
+        '否则外壳四边形很容易盖住只有一两像素宽的眼睛
+        If NoShell Then Return
         If Not AnyOpaque(CheckBmp, OX, OY, Front, Back, LeftFace, RightFace, Top, Bottom) Then Return
         If AllOpaque(CheckBmp, OX, OY, Front, Back, LeftFace, RightFace, Top, Bottom) Then
             '叠加层整块都有内容（外套、裤子）：直接套一个外壳，看得见厚度
@@ -488,6 +501,41 @@ Public Class MySkin3D
         '底
         AddQuad(Parent, Source, Bottom,
                 New Point3D(X0, Y0, Z0), New Point3D(X1, Y0, Z0), New Point3D(X1, Y0, Z1), New Point3D(X0, Y0, Z1))
+    End Sub
+
+    ''' <summary>
+    ''' 把头部第二层整层按 alpha 混进头部贴图（不透明盖住、透明保留、半透明混合）。
+    ''' </summary>
+    Private Sub BakeHead(Into As System.Drawing.Bitmap, Normal As System.Drawing.Bitmap)
+        BakeOverlayFull(Into, Normal, 32, 0, 8, 8, 8, 8)
+        BakeOverlayFull(Into, Normal, 32, 0, 24, 8, 8, 8)
+        BakeOverlayFull(Into, Normal, 32, 0, 0, 8, 8, 8)
+        BakeOverlayFull(Into, Normal, 32, 0, 16, 8, 8, 8)
+        BakeOverlayFull(Into, Normal, 32, 0, 8, 0, 8, 8)
+        BakeOverlayFull(Into, Normal, 32, 0, 16, 0, 8, 8)
+    End Sub
+
+    ''' <summary>不透明/半透明都混进基础层（用于头部）。</summary>
+    Private Sub BakeOverlayFull(Into As System.Drawing.Bitmap, Normal As System.Drawing.Bitmap,
+                               OX As Integer, OY As Integer, BX As Integer, BY As Integer, W As Integer, H As Integer)
+        For y As Integer = 0 To H - 1
+            For x As Integer = 0 To W - 1
+                Dim TX As Integer = BX + OX + x, TY As Integer = BY + OY + y
+                If TX < 0 OrElse TY < 0 OrElse TX >= 64 OrElse TY >= 64 Then Continue For
+                Dim Top As System.Drawing.Color = Normal.GetPixel(TX, TY)
+                If Top.A = 0 Then Continue For
+                Dim Bottom As System.Drawing.Color = Into.GetPixel(BX + x, BY + y)
+                If Top.A = 255 Then
+                    Into.SetPixel(BX + x, BY + y, System.Drawing.Color.FromArgb(255, Top.R, Top.G, Top.B))
+                Else
+                    Dim F As Integer = Top.A
+                    Into.SetPixel(BX + x, BY + y, System.Drawing.Color.FromArgb(255,
+                        (Top.R * F + Bottom.R * (255 - F)) \ 255,
+                        (Top.G * F + Bottom.G * (255 - F)) \ 255,
+                        (Top.B * F + Bottom.B * (255 - F)) \ 255))
+                End If
+            Next
+        Next
     End Sub
 
     ''' <summary>

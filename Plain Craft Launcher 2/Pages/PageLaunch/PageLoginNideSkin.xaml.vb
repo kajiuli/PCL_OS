@@ -47,6 +47,7 @@
     Public Shared Sub ExitLogin() Handles BtnExit.Click
         Settings.Set("CacheNideAccess", "")
         McLoginNideLoader.Input = Nothing '防止因为输入的用户名密码相同，直接使用了上次登录的加载器结果
+        If FrmLaunchRight IsNot Nothing Then FrmLaunchRight.Skin3D.Clear()
         FrmLaunchLeft.RefreshPage(False, True)
     End Sub
 
