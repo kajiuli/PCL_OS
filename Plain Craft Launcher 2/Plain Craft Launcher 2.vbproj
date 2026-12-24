@@ -337,6 +337,7 @@
     <Compile Include="Modules\Minecraft\ModDownload.vb" />
     <Compile Include="Modules\Minecraft\ModLaunch.vb" />
     <Compile Include="Modules\Minecraft\ModIotaSync.vb" />
+    <Compile Include="Modules\Minecraft\ModServerList.vb" />
     <Compile Include="Modules\Minecraft\ModIotaUI.vb" />
     <Compile Include="Modules\Minecraft\ModMinecraft.vb" />
     <Compile Include="Pages\PageOther\PageOtherTest.xaml.vb">

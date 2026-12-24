@@ -1804,6 +1804,16 @@ NextInstance:
             End Try
         End Try
 
+        '多人游戏列表（servers.dat）
+        Try
+            Dim ServerAddress As String = Settings.Get(Of String)("VersionServerEnter", McInstanceSelected)
+            If Not String.IsNullOrWhiteSpace(ServerAddress) Then
+                ModServerList.EnsureServer(McInstanceSelected.PathIndie, ServerAddress, McInstanceSelected.Name)
+            End If
+        Catch exx As Exception
+            Logger.Warn(exx, "写入多人游戏列表失败")
+        End Try
+
         '更新 options.txt
         Dim SetupFileAddress As String = McInstanceSelected.PathIndie & "options.txt"
         If Not FileUtils.Exists(SetupFileAddress) Then
