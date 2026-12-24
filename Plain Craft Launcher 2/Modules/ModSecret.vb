@@ -73,7 +73,6 @@ Friend Module ModSecret
             {9, New String() {"#4B4034", "#DA730B", "#F48C25", "#F6A655", "#FACC9E", "#FDE8D3", "#FEF2E7", "#FEF7F0"}},
             {10, New String() {"#4A3636", "#CF1D17", "#E83730", "#ED635E", "#F5A6A3", "#FAD7D6", "#FCE9E8", "#FDF2F1"}},
             {11, New String() {"#323F49", "#057CD1", "#1098F9", "#42ADFA", "#96D1FC", "#D1EBFE", "#E6F4FE", "#F0F9FF"}},
-            {15, New String() {"#333943", "#234EA4", "#2C62CE", "#5280DA", "#A1BAEB", "#D7E1F6", "#EAEFFB", "#F2F6FC"}},
             {16, New String() {"#4B3E35", "#D45F11", "#EE792B", "#F2975A", "#F7C3A1", "#FCE4D5", "#FDF0E7", "#FEF6F1"}},
             {17, New String() {"#4A3A3F", "#C43162", "#D4547E", "#DE7C9D", "#ECB2C5", "#F6DCE4", "#FAEBF0", "#FCF3F6"}},
             {18, New String() {"#39433C", "#409C5B", "#55B973", "#79C891", "#B4E0C1", "#DEF1E4", "#EDF8F0", "#F4FBF6"}},
@@ -85,7 +84,6 @@ Friend Module ModSecret
             {24, New String() {"#434546", "#76848F", "#929DA5", "#AEB6BC", "#CED3D7", "#E7EAEC", "#F1F2F4", "#F7F7F8"}},
             {25, New String() {"#414243", "#737A82", "#8D939A", "#A9ADB2", "#CCCFD2", "#E7E9EA", "#F1F2F3", "#F7F7F8"}},
             {26, New String() {"#404647", "#5E96A1", "#7EABB4", "#9FC0C6", "#C5D9DD", "#E4EDEF", "#EFF4F6", "#F5F9F9"}},
-            {27, New String() {"#474234", "#C19615", "#E7B623", "#ECC551", "#F4DF9E", "#FAF1D4", "#FCF7E8", "#FDFAF1"}},
             {28, New String() {"#484135", "#C38A18", "#E5A62A", "#EAB957", "#F3D8A1", "#FAEED5", "#FCF6E8", "#FDF9F1"}}
     }
 
