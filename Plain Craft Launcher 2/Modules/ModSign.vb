@@ -42,7 +42,7 @@ Friend Module ModSign
         Dim Target As String = Dialog.FileName
 
         '2. 证书只从本机证书库取：必须是 Kajiuli Root CA 签发、私钥在 YubiKey 里的那张
-        '2a. 列证书：只收有效期内的、带私钥的、自家 CA 签发的；全程不碰私钥容器，免得提前弹系统选卡框
+        '2a. 列证书：只收带私钥、自家 CA 签发的；不过滤有效期（过期的照样列出并标注）；全程不碰私钥容器，免得提前弹系统选卡框
         Dim Certs As New List(Of X509Certificate2)
         Dim Store As New X509Store(StoreName.My, StoreLocation.CurrentUser)
         Try

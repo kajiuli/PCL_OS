@@ -26,9 +26,12 @@ Public Class MySignOptions
         AddHandler BtnOk.Click, AddressOf BtnOk_Click
         AddHandler BtnCancel.Click, AddressOf BtnCancel_Click
         '改了输入就把上一次的错误提示撤掉，否则红字一直挂着像没生效
-        AddHandler TxtVersion.TextChanged, Sub() TxtError.Visibility = System.Windows.Visibility.Collapsed
-        AddHandler ChkVersion.Change, Sub() TxtError.Visibility = System.Windows.Visibility.Collapsed
-        AddHandler ChkObfuscate.Change, Sub() TxtError.Visibility = System.Windows.Visibility.Collapsed
+        AddHandler TxtVersion.TextChanged,
+            Sub(Sender As Object, E As System.Windows.Controls.TextChangedEventArgs) TxtError.Visibility = System.Windows.Visibility.Collapsed
+        AddHandler ChkVersion.Change,
+            Sub(Sender As Object, User As Boolean) TxtError.Visibility = System.Windows.Visibility.Collapsed
+        AddHandler ChkObfuscate.Change,
+            Sub(Sender As Object, User As Boolean) TxtError.Visibility = System.Windows.Visibility.Collapsed
         '确保窗口显示时抢到输入焦点，否则点按钮没反应
         AddHandler Me.Loaded,
             Sub()
