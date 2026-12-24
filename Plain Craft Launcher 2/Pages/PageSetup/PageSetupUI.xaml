@@ -38,7 +38,7 @@
                             <local:MySlider local:SettingService.Key="UiLauncherLight" 
                                             Grid.Row="2" Grid.Column="4" x:Name="SliderLauncherLight" Visibility="Collapsed" MaxValue="40" ValueByKey="5" Margin="0,10,0,0" />
                         </Grid>
-                        <Grid x:Name="PanLauncherTheme" Height="228" Margin="0,4,0,7">
+                        <Grid x:Name="PanLauncherTheme" Height="256" Margin="0,4,0,7">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="Name1" />
                                 <ColumnDefinition />
@@ -48,6 +48,7 @@
                                 <ColumnDefinition />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
+                                <RowDefinition />
                                 <RowDefinition />
                                 <RowDefinition />
                                 <RowDefinition />
@@ -118,11 +119,14 @@
                                               Grid.Column="5" Grid.Row="4" Text="活跃橙" x:Name="RadioLauncherTheme9" IsEnabled="False" ToolTip="活跃度解锁：最近 30 天里多用用 PCL OS" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="28" 
                                               Grid.Column="1" Grid.Row="5" Text="秋仪金" x:Name="RadioLauncherTheme28" IsEnabled="False" ToolTip="赞助专属，购买「秋仪金」皮肤后解锁：秋天的金黄" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,10" />
-                            <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="29" 
-                                              Grid.Column="3" Grid.Row="5" Text="深空黑" x:Name="RadioLauncherTheme29" ToolTip="暗色：深底亮字，夜里看不刺眼" Margin="0,0,8,10" />
-                            <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="30" 
-                                              Grid.Column="4" Grid.Row="5" Text="跟随系统" x:Name="RadioLauncherTheme30" ToolTip="系统是暗色就用深空黑，亮色用纪莳蓝" Margin="0,0,8,10" />
-                            <Border x:Name="PanLauncherHide" Grid.RowSpan="6" Grid.ColumnSpan="6" Background="{DynamicResource ColorBrushUnlockMask}" CornerRadius="8" Visibility="Collapsed" Margin="-4,-24,-4,0">
+                            <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="外观" Margin="0,0,20,0" Grid.Row="6" />
+                            <local:MyRadioBox local:SettingService.Key="UiLauncherDark" local:SettingService.Value="0" 
+                                              Grid.Column="1" Grid.Row="6" Text="跟随系统" x:Name="RadioLauncherDark0" ToolTip="系统是暗色就用所选主题的暗色版，浅色就用亮色版" Margin="0,0,8,10" />
+                            <local:MyRadioBox local:SettingService.Key="UiLauncherDark" local:SettingService.Value="1" 
+                                              Grid.Column="2" Grid.Row="6" Text="始终亮色" x:Name="RadioLauncherDark1" ToolTip="不管系统怎么设，都用所选主题的亮色版" Margin="0,0,8,10" />
+                            <local:MyRadioBox local:SettingService.Key="UiLauncherDark" local:SettingService.Value="2" 
+                                              Grid.Column="3" Grid.Row="6" Text="始终暗色" x:Name="RadioLauncherDark2" ToolTip="不管系统怎么设，都用所选主题的暗色版" Margin="0,0,8,10" />
+                            <Border x:Name="PanLauncherHide" Grid.RowSpan="7" Grid.ColumnSpan="6" Background="{DynamicResource ColorBrushUnlockMask}" CornerRadius="8" Visibility="Collapsed" Margin="-4,-24,-4,0">
                                 <StackPanel Margin="14,10" VerticalAlignment="Center">
                                     <TextBlock TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"
                                                Text="支持一下 PCL OS，就能解锁主题颜色更换功能啦。&#xa;多亏了大家的支持，PCL OS 才能在免费、无任何广告的情况下持续更新（磕头）。" />

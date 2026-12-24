@@ -87,37 +87,107 @@ Friend Module ModSecret
             {28, New String() {"#484135", "#C38A18", "#E5A62A", "#EAB957", "#F3D8A1", "#FAEED5", "#FCF6E8", "#FDF9F1"}}
     }
 
-    ''' <summary>当前主题是否是暗色（需要把中性色、卡片底色整套翻过来）。</summary>
+    ''' <summary>当前是否用暗色（True 时整套颜色按当前色系派生出的暗色版）。</summary>
     Friend ThemeIsDark As Boolean = False
-    ''' <summary>「跟随系统」的选项编号：不是一套独立色板，按系统深浅色套用亮色或深空黑。</summary>
-    Friend Const ThemeAutoId As Integer = 30
-    ''' <summary>深空黑（暗色）的主题编号。</summary>
-    Friend Const ThemeDarkId As Integer = 29
-    Private ReadOnly DarkThemeIds As Integer() = {29}
     Private ReadOnly NeutralLight As String() = {"#31465C", "#5F7C99", "#7D95AB", "#A3B6C8", "#C9DFF5", "#E5F0FB", "#EEF6FF", "#F7FBFF"}
-    Private ReadOnly NeutralDark As String() = {"#E6EDF6", "#93A6BF", "#A4B6CB", "#6B7F96", "#3A4A60", "#2C374A", "#232C3B", "#141A24"}
 
     Public ThemeNow As Integer = -1
     Public ColorHue As Integer = 210, ColorSat As Integer = 85, ColorLightAdjust As Integer = 0, ColorHueTopbarDelta As OneOf(Of Integer, Integer()) = 0
     Public ThemeDontClick As Integer = 0
 
+    ''' <summary>现在该不该用暗色：0 跟随系统 / 1 始终亮色 / 2 始终暗色。</summary>
+    Friend Function IsDarkModeNow() As Boolean
+        Select Case Settings.Get(Of Integer)("UiLauncherDark")
+            Case 2
+                Return True
+            Case 1
+                Return False
+            Case Else
+                Return SystemPrefersDark()
+        End Select
+    End Function
+
+    ''' <summary>
+    ''' 由一套亮色色板派生同色系的暗色版：主色只提亮不改色相，底色压深但保留同一色相。
+    ''' 所以蓝白配蓝黑、绿白配绿黑，而不是所有主题共用一个深灰。
+    ''' </summary>
+    Private Function BuildDarkPalette(Hue As Double, Sat As Double) As String()
+        Return New String() {
+            HsvToHex(Hue, Math.Min(Sat, 0.16), 0.94),
+            HsvToHex(Hue, Math.Min(Sat, 0.85), 0.55),
+            HsvToHex(Hue, Math.Min(Sat, 0.72), 0.98),
+            HsvToHex(Hue, Math.Min(Sat, 0.62), 1.0),
+            HsvToHex(Hue, Math.Min(Sat, 0.5), 0.95),
+            HsvToHex(Hue, Math.Min(Sat, 0.32), 0.18),
+            HsvToHex(Hue, Math.Min(Sat, 0.28), 0.14),
+            HsvToHex(Hue, Math.Min(Sat, 0.24), 0.11)
+        }
+    End Function
+
+    ''' <summary>暗色下的中性色：文字与描边同样取自当前色相，只是饱和度压得很低。</summary>
+    Private Function BuildDarkNeutral(Hue As Double, Sat As Double) As String()
+        Return New String() {
+            HsvToHex(Hue, Math.Min(Sat, 0.16), 0.94),
+            HsvToHex(Hue, Math.Min(Sat, 0.22), 0.72),
+            HsvToHex(Hue, Math.Min(Sat, 0.2), 0.62),
+            HsvToHex(Hue, Math.Min(Sat, 0.18), 0.48),
+            HsvToHex(Hue, Math.Min(Sat, 0.26), 0.24),
+            HsvToHex(Hue, Math.Min(Sat, 0.28), 0.17),
+            HsvToHex(Hue, Math.Min(Sat, 0.26), 0.13),
+            HsvToHex(Hue, Math.Min(Sat, 0.24), 0.09)
+        }
+    End Function
+
+    ''' <summary>HSV 转 #RRGGBB。</summary>
+    Private Function HsvToHex(H As Double, S As Double, V As Double) As String
+        Dim C As Double = V * S
+        Dim X As Double = C * (1 - Math.Abs((H / 60) Mod 2 - 1))
+        Dim M As Double = V - C
+        Dim R As Double = 0, G As Double = 0, B As Double = 0
+        Select Case True
+            Case H < 60
+                R = C : G = X
+            Case H < 120
+                R = X : G = C
+            Case H < 180
+                G = C : B = X
+            Case H < 240
+                G = X : B = C
+            Case H < 300
+                R = X : B = C
+            Case Else
+                R = C : B = X
+        End Select
+        Return "#" & HexByte(R + M) & HexByte(G + M) & HexByte(B + M)
+    End Function
+
+    Private Function HexByte(Value As Double) As String
+        Return ClampToByte(Value * 255).ToString("X2")
+    End Function
+
     Public Sub ThemeRefresh(Optional NewTheme As Integer = -1, Optional Force As Boolean = False)
         Try
             EnsureThemeWatch()
-            '深空黑：与 MSLX 插件模板 dark 变量同一套值（page/区面/brand/正文）
-            If Not ThemePalettes.ContainsKey(ThemeDarkId) Then
-                ThemePalettes.Add(ThemeDarkId, New String() {"#E6EDF6", "#2F6FD0", "#4F9BFF", "#6FB0FF", "#8DC0FF", "#1E2B40", "#1B2230", "#141A24"})
-            End If
             If Not Force AndAlso ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
             If NewTheme >= 0 Then ThemeNow = NewTheme
-            '跟随系统时按系统深浅色走到亮色或深空黑，色板编号单独算，ThemeNow 保留用户的选择
-            Dim Effective As Integer = ThemeNow
-            If ThemeNow = ThemeAutoId Then Effective = If(SystemPrefersDark(), ThemeDarkId, 0)
-            ThemeIsDark = Array.IndexOf(DarkThemeIds, Effective) >= 0
+            ThemeIsDark = IsDarkModeNow()
 
-            '按主题取固定色板；未登记的主题回落到默认蓝白
-            Dim Palette As String() = Nothing
-            If Not ThemePalettes.TryGetValue(Effective, Palette) Then Palette = ThemePalettes(0)
+            '按色系取亮色色板；暗色时在同一色系上派生暗色版（底色也带该色系的色相）
+            Dim Light As String() = Nothing
+            If Not ThemePalettes.TryGetValue(ThemeNow, Light) Then Light = ThemePalettes(0)
+            Dim Palette As String()
+            Dim Neutral As String()
+            If ThemeIsDark Then
+                Dim Main As Color = CType(New MyColor(Light(2)), Color)
+                Dim Hue As Double = Main.GetHue()
+                Dim Sat As Double = Main.GetSaturation()
+                Palette = BuildDarkPalette(Hue, Sat)
+                Neutral = BuildDarkNeutral(Hue, Sat)
+            Else
+                Palette = Light
+                Neutral = NeutralLight
+            End If
+
             Color1 = New MyColor(Palette(0))
             Color2 = New MyColor(Palette(1))
             Color3 = New MyColor(Palette(2))
@@ -150,11 +220,10 @@ Friend Module ModSecret
             Application.Current.Resources("ColorObjectBg0") = CType(ColorBg0, Color)
             Application.Current.Resources("ColorObjectBg1") = CType(ColorBg1, Color)
             '中性色整套切换：Gray1 是最深的文字，Gray8 是页面底，暗色下要整体倒过来
-            Dim Neutral As String() = If(ThemeIsDark, NeutralDark, NeutralLight)
             For i = 0 To 7
                 Application.Current.Resources("ColorBrushGray" & (i + 1).ToString()) = New SolidColorBrush(New MyColor(Neutral(i)))
             Next
-            Application.Current.Resources("ColorBrushUnlockMask") = New SolidColorBrush(New MyColor(If(ThemeIsDark, "#EE1B2230", "#EEF5F6F8")))
+            Application.Current.Resources("ColorBrushUnlockMask") = New SolidColorBrush(If(ThemeIsDark, New MyColor(238, New MyColor(Palette(5))), New MyColor("#EEF5F6F8")))
             ThemeRefreshMain()
         Catch ex As Exception
             Logger.Error(ex, "刷新主题颜色失败", LogBehavior.Toast)
@@ -183,8 +252,8 @@ Friend Module ModSecret
         Try
             Dim Handler As Microsoft.Win32.UserPreferenceChangedEventHandler =
                 Sub(Sender As Object, Args As Microsoft.Win32.UserPreferenceChangedEventArgs)
-                    If ThemeNow <> ThemeAutoId Then Return
-                    RunInUi(Sub() ThemeRefresh(ThemeAutoId, Force:=True))
+                    If Settings.Get(Of Integer)("UiLauncherDark") <> 0 Then Return
+                    RunInUi(Sub() ThemeRefresh(ThemeNow, Force:=True))
                 End Sub
             AddHandler Microsoft.Win32.SystemEvents.UserPreferenceChanged, Handler
         Catch ex As Exception
@@ -253,10 +322,10 @@ Friend Module ModSecret
             '玻璃质感：卡片与面板半透明，露出模糊后的背景图
             Dim GlassPanel As String = ""
             If ThemeIsDark Then
-                '深空黑：实体卡片，不走玻璃半透明
-                Application.Current.Resources("ColorBrushBackgroundTransparentSidebar") = New SolidColorBrush(New MyColor("#FF151C26"))
-                Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(New MyColor("#FF1B2230"))
-                Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(New MyColor("#FF2C374A"))
+                '暗色：实体卡片，底色跟着当前色系走，不走玻璃半透明
+                Application.Current.Resources("ColorBrushBackgroundTransparentSidebar") = New SolidColorBrush(CType(Color8, Color))
+                Application.Current.Resources("ColorBrushCard") = New SolidColorBrush(CType(Color7, Color))
+                Application.Current.Resources("ColorBrushCardBorder") = New SolidColorBrush(CType(Color7 * 1.35, Color))
             Else
             Select Case ThemeNow
                 Case 24 '玻璃

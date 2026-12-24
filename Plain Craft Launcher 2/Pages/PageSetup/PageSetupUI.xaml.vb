@@ -84,12 +84,17 @@
 
         '解锁失效时，把仍在用的赞助专属主题回落到默认主题
         Dim CurrentTheme As Integer = Settings.Get(Of Integer)("UiLauncherTheme")
+        '旧版的 29/30 号选项已拆成「色系 + 外观」，残留值回落到默认色系
+        If CurrentTheme < 0 OrElse CurrentTheme > 28 Then
+            Settings.Set("UiLauncherTheme", 0)
+            CurrentTheme = 0
+        End If
         If (CurrentTheme >= 25 AndAlso CurrentTheme <= 28) AndAlso Not UnlockedThemes.Contains(CurrentTheme) Then
-            Settings.Set("UiLauncherTheme", ThemeAutoId)
+            Settings.Set("UiLauncherTheme", 0)
         End If
         '活跃橙只看活跃度（含开发者放行），活跃度不够就别留着
         If CurrentTheme = 9 AndAlso Not ModAfdian.ActiveThemeUnlocked Then
-            Settings.Set("UiLauncherTheme", ThemeAutoId)
+            Settings.Set("UiLauncherTheme", 0)
         End If
         If ThemeDontClick <> 0 Then
             Dim NewText As String = Nothing
