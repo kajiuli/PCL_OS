@@ -52,6 +52,8 @@ Public Class MyDownloadWindow
     End Sub
 
     Private Sub PanBack_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
+        '只有点在窗口底色本身才拖动，否则 DragMove 会捕获鼠标，里面的按钮收不到 MouseUp
+        If Not ReferenceEquals(e.OriginalSource, sender) Then Return
         Try
             DragMove()
         Catch
