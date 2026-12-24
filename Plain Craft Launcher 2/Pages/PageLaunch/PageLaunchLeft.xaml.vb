@@ -95,7 +95,7 @@ Public Class PageLaunchLeft
                         Thread.Sleep(500)
                         RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Setup))
                         Thread.Sleep(500)
-                        RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Other))
+                        RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Help))
                         Thread.Sleep(500)
                         RunInUi(Sub() BtnVersion_Click())
                         Thread.Sleep(500)
