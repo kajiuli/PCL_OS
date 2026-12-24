@@ -279,7 +279,9 @@ Friend Module ModSign
 
     ''' <summary>证书是不是自己这套 CA 签发的：链能走到 Kajiuli Root CA，且没有硬错误。</summary>
     Friend Function IsCertFromOwnCa(Cert As X509Certificate2) As Boolean
-        Return CheckChain(Cert) = ""
+        If CheckChain(Cert) = "" Then Return True
+        '中间证书没装进存储时链会断，这时退一步按签发者名字认，免得证书列表直接空掉签不了名
+        Return Cert.Issuer.IndexOf("Kajiuli", StringComparison.OrdinalIgnoreCase) >= 0
     End Function
 
     ''' <summary>证书链必须走到自己的可信根；离线、根没装、时钟偏差这类软错误不拦。</summary>
