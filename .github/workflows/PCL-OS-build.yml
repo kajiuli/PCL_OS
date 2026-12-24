@@ -122,9 +122,6 @@ jobs:
           Write-Host "基目录 dll 数量: $((Get-ChildItem $base -Filter *.dll -ErrorAction SilentlyContinue).Count)"
           $proj = @"
           <project outputDir="$root\obf" baseDir="$base" xmlns="http://confuser.codeplex.com">
-            <probePath>$root\Plain Craft Launcher 2\bin</probePath>
-            <probePath>$root\PCLCS\bin</probePath>
-            <probePath>$root\Plain Craft Launcher 2\Resources</probePath>
             <rule pattern="true" preset="none" inherit="false">
               <protection id="constants" />
             </rule>
