@@ -4,6 +4,8 @@
              xmlns:local="clr-namespace:PCL"
              Width="64" Height="96" Cursor="SizeAll">
     <Grid Background="Transparent">
-        <Viewport3D x:Name="View" ClipToBounds="True" />
+        <Viewport3D x:Name="View" ClipToBounds="True" IsHitTestVisible="False" />
+        <!-- 用一个空白 Border 接鼠标，避免每次移动都做 3D 命中测试 -->
+        <Border Background="Transparent" />
     </Grid>
 </UserControl>

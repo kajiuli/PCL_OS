@@ -1,13 +1,14 @@
 ﻿Imports System.Windows.Media.Media3D
 
 ''' <summary>
-''' 以 3D 方式渲染玩家皮肤，播放走路的摆臂摆腿动画，并支持鼠标拖动转视角。
+''' 以 3D 方式渲染玩家皮肤（含帽子 / 外套 / 袖子 / 裤子叠加层），播放走路动画，并支持鼠标拖动转视角。
 ''' </summary>
 Public Class MySkin3D
 
     '模型尺寸以皮肤像素为单位，整体高 32 像素
     Private Const PivotY As Double = 16 '整体旋转的支点高度
-    Private Const TexScale As Integer = 8 '贴图放大倍数，减轻 3D 线性过滤带来的模糊
+    Private Const Bulge As Double = 0.5 '叠加层外扩量，做出双层皮肤的厚度
+    Private Const TexScale As Integer = 4 '贴图放大倍数，减轻 3D 线性过滤带来的模糊
 
     Private _Loader As LoaderTask(Of (String, String), String)
     Private SkinBitmap As MyBitmap
@@ -130,8 +131,8 @@ Public Class MySkin3D
     Private Sub PanBack_MouseMove(sender As Object, e As MouseEventArgs) Handles Me.MouseMove
         If Not IsDragging Then Return
         Dim NowPos As Point = e.GetPosition(Me)
-        YawRotation.Angle = DragYaw + (NowPos.X - DragStart.X) * 0.8
-        PitchRotation.Angle = Math.Max(-35, Math.Min(35, DragPitch + (NowPos.Y - DragStart.Y) * 0.4))
+        YawRotation.Angle = DragYaw + (NowPos.X - DragStart.X) * 0.7
+        PitchRotation.Angle = Math.Max(-35, Math.Min(35, DragPitch + (NowPos.Y - DragStart.Y) * 0.35))
     End Sub
 
     Private Sub PanBack_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs) Handles Me.MouseLeftButtonUp
@@ -139,10 +140,6 @@ Public Class MySkin3D
         IsDragging = False
         ReleaseMouseCapture()
         e.Handled = True
-    End Sub
-
-    Private Sub PanBack_MouseLeave(sender As Object, e As MouseEventArgs) Handles Me.MouseLeave
-        If IsDragging AndAlso Not IsMouseCaptured Then IsDragging = False
     End Sub
 
 #End Region
@@ -160,71 +157,176 @@ Public Class MySkin3D
         R_LegGroup.Children.Clear()
         L_LegGroup.Children.Clear()
 
-        'WPF 的 3D 贴图不支持逐像素透明，未烘焙的叠加层会把透明像素画成纯黑，
-        '所以这里先把帽子 / 外套 / 袖子 / 裤子层混合进基础层
-        Dim Baked As System.Drawing.Bitmap = BakeOverlay(SkinBitmap.Pic)
-        '放大后再贴，避免 64 像素的贴图被线性过滤糊成一片
-        Dim Big As New System.Drawing.Bitmap(64 * TexScale, 64 * TexScale, System.Drawing.Imaging.PixelFormat.Format32bppArgb)
-        Using g As System.Drawing.Graphics = System.Drawing.Graphics.FromImage(Big)
-            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor
-            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None
-            g.DrawImage(Baked, New System.Drawing.Rectangle(0, 0, 64 * TexScale, 64 * TexScale))
-        End Using
-        Dim Source As BitmapSource = CType(CType(New MyBitmap(Big), ImageSource), BitmapSource)
-        Source.Freeze()
-        Dim IsSlim As Boolean = IsSlimSkin(Baked)
+        '统一到 64x64，皮肤文件可能是放大过的
+        Dim Normal As System.Drawing.Bitmap = NormalizeSkin(SkinBitmap.Pic)
+        '第二层（帽子 / 外套 / 袖子 / 裤子）：不透明处用叠加层，透明处填基础层颜色，
+        '这样既保留双层厚度，又不会因为 3D 不支持逐像素透明而画出黑块
+        Dim Outer As System.Drawing.Bitmap = BuildOuterLayer(Normal)
 
+        Dim BaseSource As BitmapSource = ToSource(Normal)
+        Dim OuterSource As BitmapSource = ToSource(Outer)
+        Dim IsSlim As Boolean = IsSlimSkin(Normal)
+
+        '区域顺序：前、后、左、右、顶、底
         '头
-        AddBox(BodyGroup, Source, 8, 8, 8, 0, 24, 0,
-               Face(8, 8, 8, 8), Face(24, 8, 8, 8), Face(0, 8, 8, 8), Face(16, 8, 8, 8),
-               Face(8, 0, 8, 8), Face(16, 0, 8, 8))
+        AddPart(BodyGroup, 8, 8, 8, 0, 24, 0, 0, 32, BaseSource, OuterSource, Normal,
+                Face(8, 8, 8, 8), Face(24, 8, 8, 8), Face(0, 8, 8, 8), Face(16, 8, 8, 8),
+                Face(8, 0, 8, 8), Face(16, 0, 8, 8))
         '身体
-        AddBox(BodyGroup, Source, 8, 12, 4, 0, 12, 0,
-               Face(20, 20, 8, 12), Face(32, 20, 8, 12), Face(16, 20, 4, 12), Face(28, 20, 4, 12),
-               Face(20, 16, 8, 4), Face(28, 16, 8, 4))
+        AddPart(BodyGroup, 8, 12, 4, 0, 12, 0, 0, 16, BaseSource, OuterSource, Normal,
+                Face(20, 20, 8, 12), Face(32, 20, 8, 12), Face(16, 20, 4, 12), Face(28, 20, 4, 12),
+                Face(20, 16, 8, 4), Face(28, 16, 8, 4))
 
         '右臂（画面左侧）
         Dim ArmW As Double = If(IsSlim, 3, 4)
         Dim ArmCX As Double = -(4 + ArmW / 2)
         If IsSlim Then
-            AddBox(R_ArmGroup, Source, 3, 12, 4, ArmCX, 12, 0,
-                   Face(44, 20, 3, 12), Face(51, 20, 3, 12), Face(40, 20, 4, 12), Face(47, 20, 4, 12),
-                   Face(44, 16, 3, 4), Face(47, 16, 3, 4))
+            AddPart(R_ArmGroup, 3, 12, 4, ArmCX, 12, 0, 0, 16, BaseSource, OuterSource, Normal,
+                    Face(44, 20, 3, 12), Face(51, 20, 3, 12), Face(40, 20, 4, 12), Face(47, 20, 4, 12),
+                    Face(44, 16, 3, 4), Face(47, 16, 3, 4))
         Else
-            AddBox(R_ArmGroup, Source, 4, 12, 4, ArmCX, 12, 0,
-                   Face(44, 20, 4, 12), Face(52, 20, 4, 12), Face(40, 20, 4, 12), Face(48, 20, 4, 12),
-                   Face(44, 16, 4, 4), Face(48, 16, 4, 4))
+            AddPart(R_ArmGroup, 4, 12, 4, ArmCX, 12, 0, 0, 16, BaseSource, OuterSource, Normal,
+                    Face(44, 20, 4, 12), Face(52, 20, 4, 12), Face(40, 20, 4, 12), Face(48, 20, 4, 12),
+                    Face(44, 16, 4, 4), Face(48, 16, 4, 4))
         End If
 
         '左臂
         If IsSlim Then
-            AddBox(L_ArmGroup, Source, 3, 12, 4, 4 + ArmW / 2, 12, 0,
-                   Face(36, 52, 3, 12), Face(43, 52, 3, 12), Face(32, 52, 4, 12), Face(39, 52, 4, 12),
-                   Face(36, 48, 3, 4), Face(39, 48, 3, 4))
+            AddPart(L_ArmGroup, 3, 12, 4, 4 + ArmW / 2, 12, 0, 16, 0, BaseSource, OuterSource, Normal,
+                    Face(36, 52, 3, 12), Face(43, 52, 3, 12), Face(32, 52, 4, 12), Face(39, 52, 4, 12),
+                    Face(36, 48, 3, 4), Face(39, 48, 3, 4))
         Else
-            AddBox(L_ArmGroup, Source, 4, 12, 4, 6, 12, 0,
-                   Face(36, 52, 4, 12), Face(44, 52, 4, 12), Face(32, 52, 4, 12), Face(40, 52, 4, 12),
-                   Face(36, 48, 4, 4), Face(40, 48, 4, 4))
+            AddPart(L_ArmGroup, 4, 12, 4, 6, 12, 0, 16, 0, BaseSource, OuterSource, Normal,
+                    Face(36, 52, 4, 12), Face(44, 52, 4, 12), Face(32, 52, 4, 12), Face(40, 52, 4, 12),
+                    Face(36, 48, 4, 4), Face(40, 48, 4, 4))
         End If
 
         '右腿
-        AddBox(R_LegGroup, Source, 4, 12, 4, -2, 0, 0,
-               Face(4, 20, 4, 12), Face(12, 20, 4, 12), Face(0, 20, 4, 12), Face(8, 20, 4, 12),
-               Face(4, 16, 4, 4), Face(8, 16, 4, 4))
+        AddPart(R_LegGroup, 4, 12, 4, -2, 0, 0, 0, 16, BaseSource, OuterSource, Normal,
+                Face(4, 20, 4, 12), Face(12, 20, 4, 12), Face(0, 20, 4, 12), Face(8, 20, 4, 12),
+                Face(4, 16, 4, 4), Face(8, 16, 4, 4))
         '左腿
-        AddBox(L_LegGroup, Source, 4, 12, 4, 2, 0, 0,
-               Face(20, 52, 4, 12), Face(28, 52, 4, 12), Face(16, 52, 4, 12), Face(24, 52, 4, 12),
-               Face(20, 48, 4, 4), Face(24, 48, 4, 4))
+        AddPart(L_LegGroup, 4, 12, 4, 2, 0, 0, -16, 0, BaseSource, OuterSource, Normal,
+                Face(20, 52, 4, 12), Face(28, 52, 4, 12), Face(16, 52, 4, 12), Face(24, 52, 4, 12),
+                Face(20, 48, 4, 4), Face(24, 48, 4, 4))
 
         IsWalking = True
     End Sub
 
     ''' <summary>
-    ''' 把皮肤统一到 64x64（部分皮肤文件是放大过的），再把叠加层按透明度混合进基础层。
+    ''' 添加一个部位：先铺基础层，有叠加层时再套一层稍微外扩的外壳。
     ''' </summary>
-    Private Function BakeOverlay(Source As System.Drawing.Bitmap) As System.Drawing.Bitmap
-        Dim IsLegacy As Boolean = Source.Height < Source.Width '64x32 的老皮肤
+    Private Sub AddPart(Target As Model3DGroup, W As Double, H As Double, D As Double,
+                        CX As Double, BottomY As Double, CZ As Double, OX As Integer, OY As Integer,
+                        BaseSource As BitmapSource, OuterSource As BitmapSource, CheckBmp As System.Drawing.Bitmap,
+                        Front As Int32Rect, Back As Int32Rect, LeftFace As Int32Rect, RightFace As Int32Rect,
+                        Top As Int32Rect, Bottom As Int32Rect)
+        AddBox(Target, BaseSource, W, H, D, CX, BottomY, CZ, Front, Back, LeftFace, RightFace, Top, Bottom)
+        If Not AnyOpaque(CheckBmp, OX, OY, Front, Back, LeftFace, RightFace, Top, Bottom) Then Return
+        AddBox(Target, OuterSource, W + Bulge, H + Bulge, D + Bulge, CX, BottomY - Bulge / 2, CZ,
+               Offset(Front, OX, OY), Offset(Back, OX, OY), Offset(LeftFace, OX, OY), Offset(RightFace, OX, OY),
+               Offset(Top, OX, OY), Offset(Bottom, OX, OY))
+    End Sub
+
+    Private Function Offset(Area As Int32Rect, OX As Integer, OY As Integer) As Int32Rect
+        Return New Int32Rect(Area.X + OX, Area.Y + OY, Area.Width, Area.Height)
+    End Function
+
+    ''' <summary>
+    ''' 检查这一组叠加层区域里是否真的有可见像素。
+    ''' </summary>
+    Private Function AnyOpaque(Bmp As System.Drawing.Bitmap, OX As Integer, OY As Integer, ParamArray Rects As Int32Rect()) As Boolean
+        For Each Area As Int32Rect In Rects
+            For y As Integer = 0 To Area.Height - 1
+                For x As Integer = 0 To Area.Width - 1
+                    Dim SX As Integer = Area.X + OX + x, SY As Integer = Area.Y + OY + y
+                    If SX < 0 OrElse SY < 0 OrElse SX >= Bmp.Width OrElse SY >= Bmp.Height Then Continue For
+                    If Bmp.GetPixel(SX, SY).A >= 128 Then Return True
+                Next
+            Next
+        Next
+        Return False
+    End Function
+
+    ''' <summary>
+    ''' 生成第二层贴图：叠加层不透明处照搬，透明处填基础层颜色。
+    ''' </summary>
+    Private Function BuildOuterLayer(Normal As System.Drawing.Bitmap) As System.Drawing.Bitmap
+        Dim Layer As New System.Drawing.Bitmap(64, 64, System.Drawing.Imaging.PixelFormat.Format32bppArgb)
+        Using g As System.Drawing.Graphics = System.Drawing.Graphics.FromImage(Layer)
+            g.DrawImageUnscaled(Normal, 0, 0)
+        End Using
+        '头（叠加层在 y+32）
+        PunchLayer(Layer, Normal, 0, 32, 8, 8, 8, 8)
+        PunchLayer(Layer, Normal, 0, 32, 24, 8, 8, 8)
+        PunchLayer(Layer, Normal, 0, 32, 0, 8, 8, 8)
+        PunchLayer(Layer, Normal, 0, 32, 16, 8, 8, 8)
+        PunchLayer(Layer, Normal, 0, 32, 8, 0, 8, 8)
+        PunchLayer(Layer, Normal, 0, 32, 16, 0, 8, 8)
+        '身体（y+16）
+        PunchLayer(Layer, Normal, 0, 16, 20, 20, 8, 12)
+        PunchLayer(Layer, Normal, 0, 16, 32, 20, 8, 12)
+        PunchLayer(Layer, Normal, 0, 16, 16, 20, 4, 12)
+        PunchLayer(Layer, Normal, 0, 16, 28, 20, 4, 12)
+        PunchLayer(Layer, Normal, 0, 16, 20, 16, 8, 4)
+        PunchLayer(Layer, Normal, 0, 16, 28, 16, 8, 4)
+        '右臂（y+16）
+        PunchLayer(Layer, Normal, 0, 16, 44, 20, 4, 12)
+        PunchLayer(Layer, Normal, 0, 16, 52, 20, 4, 12)
+        PunchLayer(Layer, Normal, 0, 16, 40, 20, 4, 12)
+        PunchLayer(Layer, Normal, 0, 16, 48, 20, 4, 12)
+        PunchLayer(Layer, Normal, 0, 16, 44, 16, 4, 4)
+        PunchLayer(Layer, Normal, 0, 16, 48, 16, 4, 4)
+        '右腿（y+16）
+        PunchLayer(Layer, Normal, 0, 16, 4, 20, 4, 12)
+        PunchLayer(Layer, Normal, 0, 16, 12, 20, 4, 12)
+        PunchLayer(Layer, Normal, 0, 16, 0, 20, 4, 12)
+        PunchLayer(Layer, Normal, 0, 16, 8, 20, 4, 12)
+        PunchLayer(Layer, Normal, 0, 16, 4, 16, 4, 4)
+        PunchLayer(Layer, Normal, 0, 16, 8, 16, 4, 4)
+        '左臂（x+16）
+        PunchLayer(Layer, Normal, 16, 0, 36, 52, 4, 12)
+        PunchLayer(Layer, Normal, 16, 0, 44, 52, 4, 12)
+        PunchLayer(Layer, Normal, 16, 0, 32, 52, 4, 12)
+        PunchLayer(Layer, Normal, 16, 0, 40, 52, 4, 12)
+        PunchLayer(Layer, Normal, 16, 0, 36, 48, 4, 4)
+        PunchLayer(Layer, Normal, 16, 0, 40, 48, 4, 4)
+        '左腿（x-16）
+        PunchLayer(Layer, Normal, -16, 0, 20, 52, 4, 12)
+        PunchLayer(Layer, Normal, -16, 0, 28, 52, 4, 12)
+        PunchLayer(Layer, Normal, -16, 0, 16, 52, 4, 12)
+        PunchLayer(Layer, Normal, -16, 0, 24, 52, 4, 12)
+        PunchLayer(Layer, Normal, -16, 0, 20, 48, 4, 4)
+        PunchLayer(Layer, Normal, -16, 0, 24, 48, 4, 4)
+        Return Layer
+    End Function
+
+    ''' <summary>
+    ''' 把 (BX,BY) 处的叠加层像素写到 (BX+OX, BY+OY)，不透明才照搬，否则填基础层颜色。
+    ''' </summary>
+    Private Sub PunchLayer(Layer As System.Drawing.Bitmap, Normal As System.Drawing.Bitmap,
+                           OX As Integer, OY As Integer, BX As Integer, BY As Integer, W As Integer, H As Integer)
+        For y As Integer = 0 To H - 1
+            For x As Integer = 0 To W - 1
+                Dim DX As Integer = BX + OX + x, DY As Integer = BY + OY + y
+                If DX < 0 OrElse DY < 0 OrElse DX >= Layer.Width OrElse DY >= Layer.Height Then Continue For
+                Dim Top As System.Drawing.Color = Normal.GetPixel(DX, DY)
+                If Top.A >= 128 Then
+                    Layer.SetPixel(DX, DY, System.Drawing.Color.FromArgb(255, Top.R, Top.G, Top.B))
+                Else
+                    '透明处填基础层同位置的像素，保证外壳和本体颜色一致
+                    Dim Bottom As System.Drawing.Color = Normal.GetPixel(BX + x, BY + y)
+                    Layer.SetPixel(DX, DY, System.Drawing.Color.FromArgb(255, Bottom.R, Bottom.G, Bottom.B))
+                End If
+            Next
+        Next
+    End Sub
+
+    ''' <summary>
+    ''' 统一到 64x64 的位图；64x32 老皮肤用右侧镜像补齐左臂左腿。
+    ''' </summary>
+    Private Function NormalizeSkin(Source As System.Drawing.Bitmap) As System.Drawing.Bitmap
+        Dim IsLegacy As Boolean = Source.Height < Source.Width
         Dim Result As New System.Drawing.Bitmap(64, 64, System.Drawing.Imaging.PixelFormat.Format32bppArgb)
         Using g As System.Drawing.Graphics = System.Drawing.Graphics.FromImage(Result)
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor
@@ -233,53 +335,9 @@ Public Class MySkin3D
             g.DrawImage(Source, New System.Drawing.Rectangle(0, 0, 64, 64))
         End Using
         If IsLegacy Then
-            '老皮肤没有左臂左腿，用右边镜像一份
             MirrorCopy(Result, 40, 16, 16, 16, 32, 48)
             MirrorCopy(Result, 0, 16, 16, 16, 16, 48)
-            Return Result
         End If
-        '头（叠加层在 y+32）
-        BlendLayer(Result, 8, 8, 8, 8, 0, 32)
-        BlendLayer(Result, 24, 8, 8, 8, 0, 32)
-        BlendLayer(Result, 0, 8, 8, 8, 0, 32)
-        BlendLayer(Result, 16, 8, 8, 8, 0, 32)
-        BlendLayer(Result, 8, 0, 8, 8, 0, 32)
-        BlendLayer(Result, 16, 0, 8, 8, 0, 32)
-        '身体（y+16）
-        BlendLayer(Result, 20, 20, 8, 12, 0, 16)
-        BlendLayer(Result, 32, 20, 8, 12, 0, 16)
-        BlendLayer(Result, 16, 20, 4, 12, 0, 16)
-        BlendLayer(Result, 28, 20, 4, 12, 0, 16)
-        BlendLayer(Result, 20, 16, 8, 4, 0, 16)
-        BlendLayer(Result, 28, 16, 8, 4, 0, 16)
-        '右臂（y+16）
-        BlendLayer(Result, 44, 20, 4, 12, 0, 16)
-        BlendLayer(Result, 52, 20, 4, 12, 0, 16)
-        BlendLayer(Result, 40, 20, 4, 12, 0, 16)
-        BlendLayer(Result, 48, 20, 4, 12, 0, 16)
-        BlendLayer(Result, 44, 16, 4, 4, 0, 16)
-        BlendLayer(Result, 48, 16, 4, 4, 0, 16)
-        '右腿（y+16）
-        BlendLayer(Result, 4, 20, 4, 12, 0, 16)
-        BlendLayer(Result, 12, 20, 4, 12, 0, 16)
-        BlendLayer(Result, 0, 20, 4, 12, 0, 16)
-        BlendLayer(Result, 8, 20, 4, 12, 0, 16)
-        BlendLayer(Result, 4, 16, 4, 4, 0, 16)
-        BlendLayer(Result, 8, 16, 4, 4, 0, 16)
-        '左臂（x+16）
-        BlendLayer(Result, 36, 52, 4, 12, 16, 0)
-        BlendLayer(Result, 44, 52, 4, 12, 16, 0)
-        BlendLayer(Result, 32, 52, 4, 12, 16, 0)
-        BlendLayer(Result, 40, 52, 4, 12, 16, 0)
-        BlendLayer(Result, 36, 48, 4, 4, 16, 0)
-        BlendLayer(Result, 40, 48, 4, 4, 16, 0)
-        '左腿（x-16）
-        BlendLayer(Result, 20, 52, 4, 12, -16, 0)
-        BlendLayer(Result, 28, 52, 4, 12, -16, 0)
-        BlendLayer(Result, 16, 52, 4, 12, -16, 0)
-        BlendLayer(Result, 24, 52, 4, 12, -16, 0)
-        BlendLayer(Result, 20, 48, 4, 4, -16, 0)
-        BlendLayer(Result, 24, 48, 4, 4, -16, 0)
         Return Result
     End Function
 
@@ -301,24 +359,20 @@ Public Class MySkin3D
     End Sub
 
     ''' <summary>
-    ''' 把偏移区域内的非透明像素混合到目标矩形。
+    ''' 转成放大过的、可以直接交给 3D 的贴图。
     ''' </summary>
-    Private Sub BlendLayer(Bmp As System.Drawing.Bitmap, BX As Integer, BY As Integer, W As Integer, H As Integer, OX As Integer, OY As Integer)
-        For y As Integer = 0 To H - 1
-            For x As Integer = 0 To W - 1
-                Dim SX As Integer = BX + OX + x, SY As Integer = BY + OY + y
-                If SX < 0 OrElse SY < 0 OrElse SX >= Bmp.Width OrElse SY >= Bmp.Height Then Continue For
-                Dim Top As System.Drawing.Color = Bmp.GetPixel(SX, SY)
-                If Top.A = 0 Then Continue For
-                Dim Bottom As System.Drawing.Color = Bmp.GetPixel(BX + x, BY + y)
-                Dim F As Integer = Top.A
-                Bmp.SetPixel(BX + x, BY + y, System.Drawing.Color.FromArgb(255,
-                    (Top.R * F + Bottom.R * (255 - F)) \ 255,
-                    (Top.G * F + Bottom.G * (255 - F)) \ 255,
-                    (Top.B * F + Bottom.B * (255 - F)) \ 255))
-            Next
-        Next
-    End Sub
+    Private Function ToSource(Bmp As System.Drawing.Bitmap) As BitmapSource
+        Dim Big As New System.Drawing.Bitmap(64 * TexScale, 64 * TexScale, System.Drawing.Imaging.PixelFormat.Format32bppArgb)
+        Using g As System.Drawing.Graphics = System.Drawing.Graphics.FromImage(Big)
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None
+            g.DrawImage(Bmp, New System.Drawing.Rectangle(0, 0, 64 * TexScale, 64 * TexScale))
+        End Using
+        Dim Result As BitmapSource = CType(CType(New MyBitmap(Big), ImageSource), BitmapSource)
+        Result.Freeze()
+        Return Result
+    End Function
 
     ''' <summary>
     ''' 判断是否为 3 像素细臂皮肤：细臂在 (47,20) 处是透明的。
@@ -337,7 +391,6 @@ Public Class MySkin3D
 
     ''' <summary>
     ''' 添加一个长方体。CX 为水平中心，BottomY 为底部高度，Z 以 0 为中心。
-    ''' 区域顺序：前、后、左、右、顶、底。
     ''' </summary>
     Private Sub AddBox(Parent As Model3DGroup, Source As BitmapSource,
                        W As Double, H As Double, D As Double, CX As Double, BottomY As Double, CZ As Double,
