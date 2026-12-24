@@ -12,6 +12,7 @@ Public Class MySignOptions
     Public Property ObfCtrlFlow As Boolean = True
     Public Property ObfResources As Boolean = True
     Public Property ObfAntiDebug As Boolean
+    Public Property ObfAntiTamper As Boolean
     Public Property ExportHash As Boolean
 
     Public Sub New(Optional defaultVersion As String = "")
@@ -60,8 +61,9 @@ Public Class MySignOptions
         ObfCtrlFlow = ChkCtrlFlow.Checked
         ObfResources = ChkResources.Checked
         ObfAntiDebug = ChkAntiDebug.Checked
+        ObfAntiTamper = ChkAntiTamper.Checked
         ExportHash = ChkExportHash.Checked
-        If Obfuscate AndAlso Not (ObfConstants OrElse ObfCtrlFlow OrElse ObfResources OrElse ObfAntiDebug) Then
+        If Obfuscate AndAlso Not (ObfConstants OrElse ObfCtrlFlow OrElse ObfResources OrElse ObfAntiDebug OrElse ObfAntiTamper) Then
             Hint("勾了加密，但一项都没选。", HintType.Red)
             Return
         End If

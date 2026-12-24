@@ -192,13 +192,15 @@ Friend Module ModSign
                             Else
                                 RunInUi(Sub() Hint("试签自检通过，开始混淆", HintType.Blue))
                                 Result = ObfuscateFile(SignTarget, Opt)
-                                If Result = "" Then
-                                    RunInUi(Sub() Hint("混淆完成，重新签名", HintType.Blue))
-                                    Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
-                                End If
                             End If
                         End If
-                    Else
+                    End If
+                    '防篡改指纹必须在最终签名之前写进去，签名会把它一起保护起来
+                    If Result = "" AndAlso Opt.ObfAntiTamper Then
+                        RunInUi(Sub() Hint("正在写入防篡改指纹", HintType.Blue))
+                        Result = EmbedTamperMark(SignTarget)
+                    End If
+                    If Result = "" Then
                         RunInUi(Sub() Hint("正在签名：" & Path.GetFileName(SignTarget), HintType.Blue))
                         Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
                     End If
@@ -424,6 +426,120 @@ Friend Module ModSign
                 If IO.Directory.Exists(WorkDir) Then IO.Directory.Delete(WorkDir, True)
             Catch
             End Try
+        End Try
+    End Function
+
+    '===== 自研防篡改：文件尾指纹块（和签名共存）=====
+    'ConfuserEx 的防篡改要重建 PE + 自哈希校验，和 Authenticode 签名互斥，用不了。
+    '这里保留它唯一真正有用的部分：给文件留一个自带指纹，启动时先算一遍。
+    '指纹块追加在文件末尾（签名时会被一起签进 Authenticode 的哈希里，改它就得重签），
+    '计算哈希时把“签名会改”的两处（PE 校验和、证书表目录项）按 0 处理，所以签名前后都算得对。
+    Private Const TamperMagic As String = "PCLOS-TAMPER-v1"
+    Private Const TamperHashLength As Integer = 32
+
+    ''' <summary>在文件里找指纹块的起点；没有返回 -1。</summary>
+    Private Function FindTamperMark(Data As Byte()) As Integer
+        Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(TamperMagic)
+        Dim Start As Integer = Data.Length - Magic.Length - TamperHashLength
+        If Start < 0 Then Return -1
+        For i = Start To 0 Step -1
+            Dim Matched As Boolean = True
+            For k = 0 To Magic.Length - 1
+                If Data(i + k) <> Magic(k) Then
+                    Matched = False
+                    Exit For
+                End If
+            Next
+            If Matched Then Return i
+        Next
+        Return -1
+    End Function
+
+    ''' <summary>PE 里“签名时会变”的字段位置（校验和、证书表目录项）。解析失败返回 Nothing。</summary>
+    Private Function GetSignSensitiveFields(Data As Byte()) As List(Of KeyValuePair(Of Integer, Integer))
+        Try
+            If Data.Length < &H200 Then Return Nothing
+            If Data(0) <> &H4D OrElse Data(1) <> &H5A Then Return Nothing
+            Dim PeOffset As Integer = BitConverter.ToInt32(Data, &H3C)
+            If PeOffset <= 0 OrElse PeOffset + &H60 >= Data.Length Then Return Nothing
+            Dim OptHeader As Integer = PeOffset + 24
+            Dim Magic As Integer = BitConverter.ToUInt16(Data, OptHeader)
+            Dim DataDir As Integer
+            If Magic = &H20B Then
+                DataDir = OptHeader + &H60
+            ElseIf Magic = &H10B Then
+                DataDir = OptHeader + &H70
+            Else
+                Return Nothing
+            End If
+            If DataDir + 40 >= Data.Length Then Return Nothing
+            Dim Result As New List(Of KeyValuePair(Of Integer, Integer))
+            Result.Add(New KeyValuePair(Of Integer, Integer)(OptHeader + 64, 4))   'CheckSum
+            Result.Add(New KeyValuePair(Of Integer, Integer)(DataDir + 32, 8))     'Security 目录项
+            Return Result
+        Catch
+            Return Nothing
+        End Try
+    End Function
+
+    Private Function ComputeTamperHash(Data As Byte(), Length As Integer) As Byte()
+        Dim Copy(Length - 1) As Byte
+        Array.Copy(Data, Copy, Length)
+        Dim Fields As List(Of KeyValuePair(Of Integer, Integer)) = GetSignSensitiveFields(Data)
+        If Fields IsNot Nothing Then
+            For Each Field As KeyValuePair(Of Integer, Integer) In Fields
+                For k = 0 To Field.Value - 1
+                    If Field.Key + k < Length Then Copy(Field.Key + k) = 0
+                Next
+            Next
+        End If
+        Using Engine = Security.Cryptography.SHA256.Create()
+            Return Engine.ComputeHash(Copy)
+        End Using
+    End Function
+
+    ''' <summary>写入（或刷新）文件尾的指纹块。必须在最终签名之前调用。返回空串表示成功。</summary>
+    Friend Function EmbedTamperMark(Target As String) As String
+        Try
+            Dim Data As Byte() = IO.File.ReadAllBytes(Target)
+            Dim Existing As Integer = FindTamperMark(Data)
+            If Existing >= 0 Then
+                Dim Trimmed(Existing - 1) As Byte
+                Array.Copy(Data, Trimmed, Existing)
+                Data = Trimmed
+            End If
+            Dim Hash As Byte() = ComputeTamperHash(Data, Data.Length)
+            Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(TamperMagic)
+            Using Stream As New IO.FileStream(Target, IO.FileMode.Create, IO.FileAccess.Write)
+                Stream.Write(Data, 0, Data.Length)
+                Stream.Write(Magic, 0, Magic.Length)
+                Stream.Write(Hash, 0, Hash.Length)
+            End Using
+            Return ""
+        Catch ex As Exception
+            Return "写入防篡改指纹失败：" & ex.Message
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 校验文件尾的指纹块。没有指纹块直接放行（老版本或没开这个选项）；
+    ''' 这是启动前的快速前置检查，真正的把关还是 Authenticode 签名。
+    ''' </summary>
+    Private Function CheckTamperMark(Path As String) As String
+        Try
+            Dim Data As Byte() = IO.File.ReadAllBytes(Path)
+            Dim MarkStart As Integer = FindTamperMark(Data)
+            If MarkStart < 0 Then Return ""
+            Dim Stored(TamperHashLength - 1) As Byte
+            Array.Copy(Data, MarkStart + TamperMagic.Length, Stored, 0, TamperHashLength)
+            Dim Actual As Byte() = ComputeTamperHash(Data, MarkStart)
+            For k = 0 To TamperHashLength - 1
+                If Stored(k) <> Actual(k) Then Return "文件内容校验不一致，文件可能已经被改过"
+            Next
+            Return ""
+        Catch ex As Exception
+            Logger.Warn(ex, "读取防篡改指纹失败")
+            Return ""
         End Try
     End Function
 
@@ -680,6 +796,10 @@ Friend Module ModSign
         Catch
             Return ""
         End Try
+
+        '1.5 快速前置：文件尾指纹块（有才查），先花几毫秒排除最明显的改动，再走签名校验
+        Dim TamperError As String = CheckTamperMark(ExePath)
+        If TamperError <> "" Then Return TamperError
 
         '2. 防篡改：Authenticode 摘要与签名结构（只查本地缓存，绝不联网）
         Dim State As Integer = WinVerifyTrustFile(ExePath)
