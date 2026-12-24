@@ -1,4 +1,4 @@
-Public Class PageLoginMs
+﻿Public Class PageLoginMs
 
     ''' <summary>
     ''' 刷新页面显示的所有信息。

@@ -421,7 +421,12 @@ Finish:
         '刷新显示
         If FrmLoginMsSkin IsNot Nothing Then
             RunInUi(AddressOf FrmLoginMsSkin.Skin.Load)
-            RunInUi(AddressOf FrmLoginMsSkin.Skin3D.Load)
+            RunInUi(Sub()
+                If FrmLaunchRight IsNot Nothing Then
+                    FrmLaunchRight.Skin3D.SetLoader(SkinMs)
+                    FrmLaunchRight.Skin3D.Load()
+                End If
+            End Sub)
         ElseIf Not Data.IsCanceled Then '如果已经中断，Input 也被清空，就不会再次刷新
             Data.Input = Nothing '清空输入，因为皮肤实际上没有被渲染，如果不清空切换到页面的 Start 会由于输入相同而不渲染
         End If
@@ -496,7 +501,12 @@ UseDefault:
         '刷新显示
         If FrmLoginLegacy IsNot Nothing Then
             RunInUi(AddressOf FrmLoginLegacy.Skin.Load)
-            RunInUi(AddressOf FrmLoginLegacy.Skin3D.Load)
+            RunInUi(Sub()
+                If FrmLaunchRight IsNot Nothing Then
+                    FrmLaunchRight.Skin3D.SetLoader(SkinLegacy)
+                    FrmLaunchRight.Skin3D.Load()
+                End If
+            End Sub)
         ElseIf Not Data.IsCanceled Then '如果已经中断，Input 也被清空，就不会再次刷新
             Data.Input = Nothing '清空输入，因为皮肤实际上没有被渲染，如果不清空切换到页面的 Start 会由于输入相同而不渲染
         End If
@@ -545,7 +555,12 @@ Finish:
         '刷新显示
         If FrmLoginNideSkin IsNot Nothing Then
             RunInUi(AddressOf FrmLoginNideSkin.Skin.Load)
-            RunInUi(AddressOf FrmLoginNideSkin.Skin3D.Load)
+            RunInUi(Sub()
+                If FrmLaunchRight IsNot Nothing Then
+                    FrmLaunchRight.Skin3D.SetLoader(SkinNide)
+                    FrmLaunchRight.Skin3D.Load()
+                End If
+            End Sub)
         ElseIf Not Data.IsCanceled Then '如果已经中断，Input 也被清空，就不会再次刷新
             Data.Input = Nothing '清空输入，因为皮肤实际上没有被渲染，如果不清空切换到页面的 Start 会由于输入相同而不渲染
         End If
@@ -594,7 +609,12 @@ Finish:
         '刷新显示
         If FrmLoginAuthSkin IsNot Nothing Then
             RunInUi(AddressOf FrmLoginAuthSkin.Skin.Load)
-            RunInUi(AddressOf FrmLoginAuthSkin.Skin3D.Load)
+            RunInUi(Sub()
+                If FrmLaunchRight IsNot Nothing Then
+                    FrmLaunchRight.Skin3D.SetLoader(SkinAuth)
+                    FrmLaunchRight.Skin3D.Load()
+                End If
+            End Sub)
         ElseIf Not Data.IsCanceled Then '如果已经中断，Input 也被清空，就不会再次刷新
             Data.Input = Nothing '清空输入，因为皮肤实际上没有被渲染，如果不清空切换到页面的 Start 会由于输入相同而不渲染
         End If

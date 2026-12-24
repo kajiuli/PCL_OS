@@ -6,7 +6,6 @@
 Public Class MySkin3D
 
     '模型尺寸以皮肤像素为单位，整体高 32 像素
-    Private Const Bulge As Double = 0.35 '叠加层外扩量，避免与原模型穿插
 
     Private _Loader As LoaderTask(Of (String, String), String)
     Private SkinBitmap As MyBitmap
@@ -73,6 +72,7 @@ Public Class MySkin3D
     ''' </summary>
     Public Sub SetLoader(Source As LoaderTask(Of (String, String), String))
         If Source Is Nothing Then Return
+        If Source Is _Loader Then Return
         _Loader = Source
         AddHandler _Loader.OnStateChangedThread, AddressOf LoaderStateChanged
         If _Loader.State = LoadState.Finished Then RunInUi(Sub() Load())
@@ -106,6 +106,9 @@ Public Class MySkin3D
 
 #Region "建模"
 
+    ''' <summary>
+    ''' 重新建模。以皮肤像素为 1 单位，整体高 32 单位。
+    ''' </summary>
     Private Sub Build()
         If SkinBitmap Is Nothing OrElse SkinBitmap.Pic Is Nothing Then Return
         BodyGroup.Children.Clear()
@@ -114,85 +117,137 @@ Public Class MySkin3D
         R_LegGroup.Children.Clear()
         L_LegGroup.Children.Clear()
 
-        Dim Brush As Brush = New ImageBrush(CType(SkinBitmap, ImageSource)) With {
+        'WPF 的 3D 贴图不支持逐像素透明，未烘焙的叠加层会把透明像素画成纯黑，
+        '所以这里先把帽子 / 外套 / 袖子 / 裤子层混合进基础层
+        Dim Baked As System.Drawing.Bitmap = BakeOverlay(SkinBitmap.Pic)
+        Dim Brush As Brush = New ImageBrush(CType(New MyBitmap(Baked), ImageSource)) With {
             .ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
             .Viewbox = New Rect(0, 0, 1, 1),
             .Stretch = Stretch.Fill,
             .TileMode = TileMode.None
         }
-        Dim TexW As Double = SkinBitmap.Pic.Width
-        Dim TexH As Double = SkinBitmap.Pic.Height
+        Dim TexW As Double = Baked.Width
+        Dim TexH As Double = Baked.Height
         Dim IsSlim As Boolean = IsSlimSkin()
 
-        '头（含帽子层）
+        '头
         AddBox(BodyGroup, Brush, TexW, TexH, 8, 8, 8, 0, 24, 0,
                Face(8, 8, 8, 8), Face(24, 8, 8, 8), Face(0, 8, 8, 8), Face(16, 8, 8, 8),
                Face(8, 0, 8, 8), Face(16, 0, 8, 8))
-        AddBox(BodyGroup, Brush, TexW, TexH, 8 + Bulge, 8 + Bulge, 8 + Bulge, 0, 24 - Bulge / 2, 0,
-               Face(8, 40, 8, 8), Face(24, 40, 8, 8), Face(0, 40, 8, 8), Face(16, 40, 8, 8),
-               Face(8, 32, 8, 8), Face(16, 32, 8, 8))
-
-        '身体（含外套层）
+        '身体
         AddBox(BodyGroup, Brush, TexW, TexH, 8, 12, 4, 0, 12, 0,
                Face(20, 20, 8, 12), Face(32, 20, 8, 12), Face(16, 20, 4, 12), Face(28, 20, 4, 12),
                Face(20, 16, 8, 4), Face(28, 16, 8, 4))
-        AddBox(BodyGroup, Brush, TexW, TexH, 8 + Bulge, 12 + Bulge, 4 + Bulge, 0, 12 - Bulge / 2, 0,
-               Face(20, 36, 8, 12), Face(32, 36, 8, 12), Face(16, 36, 4, 12), Face(28, 36, 4, 12),
-               Face(20, 32, 8, 4), Face(28, 32, 8, 4))
 
-        '右臂（玩家右手，画面左侧）
+        '右臂（画面左侧）
         Dim ArmW As Double = If(IsSlim, 3, 4)
         Dim ArmCX As Double = -(4 + ArmW / 2)
         If IsSlim Then
             AddBox(R_ArmGroup, Brush, TexW, TexH, 3, 12, 4, ArmCX, 12, 0,
                    Face(44, 20, 3, 12), Face(51, 20, 3, 12), Face(40, 20, 4, 12), Face(47, 20, 4, 12),
                    Face(44, 16, 3, 4), Face(47, 16, 3, 4))
-            AddBox(R_ArmGroup, Brush, TexW, TexH, 3 + Bulge, 12 + Bulge, 4 + Bulge, ArmCX, 12 - Bulge / 2, 0,
-                   Face(44, 36, 3, 12), Face(51, 36, 3, 12), Face(40, 36, 4, 12), Face(47, 36, 4, 12),
-                   Face(44, 32, 3, 4), Face(47, 32, 3, 4))
         Else
             AddBox(R_ArmGroup, Brush, TexW, TexH, 4, 12, 4, ArmCX, 12, 0,
                    Face(44, 20, 4, 12), Face(52, 20, 4, 12), Face(40, 20, 4, 12), Face(48, 20, 4, 12),
                    Face(44, 16, 4, 4), Face(48, 16, 4, 4))
-            AddBox(R_ArmGroup, Brush, TexW, TexH, 4 + Bulge, 12 + Bulge, 4 + Bulge, ArmCX, 12 - Bulge / 2, 0,
-                   Face(44, 36, 4, 12), Face(52, 36, 4, 12), Face(40, 36, 4, 12), Face(48, 36, 4, 12),
-                   Face(44, 32, 4, 4), Face(48, 32, 4, 4))
         End If
 
         '左臂
         If IsSlim Then
-            AddBox(L_ArmGroup, Brush, TexW, TexH, 3, 12, 4, 4 + 1.5, 12, 0,
+            AddBox(L_ArmGroup, Brush, TexW, TexH, 3, 12, 4, 4 + ArmW / 2, 12, 0,
                    Face(36, 52, 3, 12), Face(43, 52, 3, 12), Face(32, 52, 4, 12), Face(39, 52, 4, 12),
                    Face(36, 48, 3, 4), Face(39, 48, 3, 4))
-            AddBox(L_ArmGroup, Brush, TexW, TexH, 3 + Bulge, 12 + Bulge, 4 + Bulge, 4 + 1.5, 12 - Bulge / 2, 0,
-                   Face(52, 52, 3, 12), Face(59, 52, 3, 12), Face(48, 52, 4, 12), Face(55, 52, 4, 12),
-                   Face(52, 48, 3, 4), Face(55, 48, 3, 4))
         Else
             AddBox(L_ArmGroup, Brush, TexW, TexH, 4, 12, 4, 6, 12, 0,
                    Face(36, 52, 4, 12), Face(44, 52, 4, 12), Face(32, 52, 4, 12), Face(40, 52, 4, 12),
                    Face(36, 48, 4, 4), Face(40, 48, 4, 4))
-            AddBox(L_ArmGroup, Brush, TexW, TexH, 4 + Bulge, 12 + Bulge, 4 + Bulge, 6, 12 - Bulge / 2, 0,
-                   Face(52, 52, 4, 12), Face(60, 52, 4, 12), Face(48, 52, 4, 12), Face(56, 52, 4, 12),
-                   Face(52, 48, 4, 4), Face(56, 48, 4, 4))
         End If
 
-        '右腿（含裤子层）
+        '右腿
         AddBox(R_LegGroup, Brush, TexW, TexH, 4, 12, 4, -2, 0, 0,
                Face(4, 20, 4, 12), Face(12, 20, 4, 12), Face(0, 20, 4, 12), Face(8, 20, 4, 12),
                Face(4, 16, 4, 4), Face(8, 16, 4, 4))
-        AddBox(R_LegGroup, Brush, TexW, TexH, 4 + Bulge, 12 + Bulge, 4 + Bulge, -2, -Bulge / 2, 0,
-               Face(4, 36, 4, 12), Face(12, 36, 4, 12), Face(0, 36, 4, 12), Face(8, 36, 4, 12),
-               Face(4, 32, 4, 4), Face(8, 32, 4, 4))
-
         '左腿
         AddBox(L_LegGroup, Brush, TexW, TexH, 4, 12, 4, 2, 0, 0,
                Face(20, 52, 4, 12), Face(28, 52, 4, 12), Face(16, 52, 4, 12), Face(24, 52, 4, 12),
                Face(20, 48, 4, 4), Face(24, 48, 4, 4))
-        AddBox(L_LegGroup, Brush, TexW, TexH, 4 + Bulge, 12 + Bulge, 4 + Bulge, 2, -Bulge / 2, 0,
-               Face(4, 52, 4, 12), Face(12, 52, 4, 12), Face(0, 52, 4, 12), Face(8, 52, 4, 12),
-               Face(4, 48, 4, 4), Face(8, 48, 4, 4))
 
         IsWalking = True
+    End Sub
+
+    ''' <summary>
+    ''' 把叠加层按透明度混合进基础层，返回一张不含透明的贴图。
+    ''' </summary>
+    Private Function BakeOverlay(Source As System.Drawing.Bitmap) As System.Drawing.Bitmap
+        Dim W As Integer = Source.Width, H As Integer = Source.Height
+        Dim Result As New System.Drawing.Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppArgb)
+        Using g As System.Drawing.Graphics = System.Drawing.Graphics.FromImage(Result)
+            g.DrawImageUnscaled(Source, 0, 0)
+        End Using
+        If H < 64 Then Return Result '旧版 64x32 皮肤没有叠加层
+        '头（叠加层在 y+32）
+        BlendLayer(Result, 8, 8, 8, 8, 0, 32)
+        BlendLayer(Result, 24, 8, 8, 8, 0, 32)
+        BlendLayer(Result, 0, 8, 8, 8, 0, 32)
+        BlendLayer(Result, 16, 8, 8, 8, 0, 32)
+        BlendLayer(Result, 8, 0, 8, 8, 0, 32)
+        BlendLayer(Result, 16, 0, 8, 8, 0, 32)
+        '身体（y+16）
+        BlendLayer(Result, 20, 20, 8, 12, 0, 16)
+        BlendLayer(Result, 32, 20, 8, 12, 0, 16)
+        BlendLayer(Result, 16, 20, 4, 12, 0, 16)
+        BlendLayer(Result, 28, 20, 4, 12, 0, 16)
+        BlendLayer(Result, 20, 16, 8, 4, 0, 16)
+        BlendLayer(Result, 28, 16, 8, 4, 0, 16)
+        '右臂（y+16）
+        BlendLayer(Result, 44, 20, 4, 12, 0, 16)
+        BlendLayer(Result, 52, 20, 4, 12, 0, 16)
+        BlendLayer(Result, 40, 20, 4, 12, 0, 16)
+        BlendLayer(Result, 48, 20, 4, 12, 0, 16)
+        BlendLayer(Result, 44, 16, 4, 4, 0, 16)
+        BlendLayer(Result, 48, 16, 4, 4, 0, 16)
+        '右腿（y+16）
+        BlendLayer(Result, 4, 20, 4, 12, 0, 16)
+        BlendLayer(Result, 12, 20, 4, 12, 0, 16)
+        BlendLayer(Result, 0, 20, 4, 12, 0, 16)
+        BlendLayer(Result, 8, 20, 4, 12, 0, 16)
+        BlendLayer(Result, 4, 16, 4, 4, 0, 16)
+        BlendLayer(Result, 8, 16, 4, 4, 0, 16)
+        '左臂（x+16）
+        BlendLayer(Result, 36, 52, 4, 12, 16, 0)
+        BlendLayer(Result, 44, 52, 4, 12, 16, 0)
+        BlendLayer(Result, 32, 52, 4, 12, 16, 0)
+        BlendLayer(Result, 40, 52, 4, 12, 16, 0)
+        BlendLayer(Result, 36, 48, 4, 4, 16, 0)
+        BlendLayer(Result, 40, 48, 4, 4, 16, 0)
+        '左腿（x-16）
+        BlendLayer(Result, 20, 52, 4, 12, -16, 0)
+        BlendLayer(Result, 28, 52, 4, 12, -16, 0)
+        BlendLayer(Result, 16, 52, 4, 12, -16, 0)
+        BlendLayer(Result, 24, 52, 4, 12, -16, 0)
+        BlendLayer(Result, 20, 48, 4, 4, -16, 0)
+        BlendLayer(Result, 24, 48, 4, 4, -16, 0)
+        Return Result
+    End Function
+
+    ''' <summary>
+    ''' 把偏移区域内的非透明像素混合到目标矩形。
+    ''' </summary>
+    Private Sub BlendLayer(Bmp As System.Drawing.Bitmap, BX As Integer, BY As Integer, W As Integer, H As Integer, OX As Integer, OY As Integer)
+        For y As Integer = 0 To H - 1
+            For x As Integer = 0 To W - 1
+                Dim SX As Integer = BX + OX + x, SY As Integer = BY + OY + y
+                If SX < 0 OrElse SY < 0 OrElse SX >= Bmp.Width OrElse SY >= Bmp.Height Then Continue For
+                Dim Top As System.Drawing.Color = Bmp.GetPixel(SX, SY)
+                If Top.A = 0 Then Continue For
+                Dim Bottom As System.Drawing.Color = Bmp.GetPixel(BX + x, BY + y)
+                Dim F As Integer = Top.A
+                Bmp.SetPixel(BX + x, BY + y, System.Drawing.Color.FromArgb(255,
+                    (Top.R * F + Bottom.R * (255 - F)) \ 255,
+                    (Top.G * F + Bottom.G * (255 - F)) \ 255,
+                    (Top.B * F + Bottom.B * (255 - F)) \ 255))
+            Next
+        Next
     End Sub
 
     ''' <summary>
@@ -212,7 +267,7 @@ Public Class MySkin3D
     End Function
 
     ''' <summary>
-    ''' 添加一个长方体。CX 为水平中心，BottomY 为底部高度，Z 固定以 0 为中心。
+    ''' 添加一个长方体。CX 为水平中心，BottomY 为底部高度，Z 以 0 为中心。
     ''' Rects 顺序：前、后、左、右、顶、底。
     ''' </summary>
     Private Sub AddBox(Parent As Model3DGroup, Brush As Brush, TexW As Double, TexH As Double,
@@ -221,7 +276,6 @@ Public Class MySkin3D
         Dim X0 As Double = CX - W / 2, X1 As Double = CX + W / 2
         Dim Y0 As Double = BottomY, Y1 As Double = BottomY + H
         Dim Z0 As Double = CZ - D / 2, Z1 As Double = CZ + D / 2
-
         '前
         AddQuad(Parent, Brush, TexW, TexH, Front,
                 New Point3D(X0, Y0, Z1), New Point3D(X1, Y0, Z1), New Point3D(X1, Y1, Z1), New Point3D(X0, Y1, Z1))
@@ -242,12 +296,12 @@ Public Class MySkin3D
                 New Point3D(X0, Y0, Z0), New Point3D(X1, Y0, Z0), New Point3D(X1, Y0, Z1), New Point3D(X0, Y0, Z1))
     End Sub
 
-    Private Sub AddQuad(Parent As Model3DGroup, Brush As Brush, TexW As Double, TexH As Double, Rect As Rect,
+    Private Sub AddQuad(Parent As Model3DGroup, Brush As Brush, TexW As Double, TexH As Double, Area As Rect,
                         P0 As Point3D, P1 As Point3D, P2 As Point3D, P3 As Point3D)
-        Dim U0 As Double = Rect.X / TexW
-        Dim U1 As Double = (Rect.X + Rect.Width) / TexW
-        Dim V0 As Double = Rect.Y / TexH
-        Dim V1 As Double = (Rect.Y + Rect.Height) / TexH
+        Dim U0 As Double = Area.X / TexW
+        Dim U1 As Double = (Area.X + Area.Width) / TexW
+        Dim V0 As Double = Area.Y / TexH
+        Dim V1 As Double = (Area.Y + Area.Height) / TexH
         Dim Mesh As New MeshGeometry3D
         Mesh.Positions = New Point3DCollection From {P0, P1, P2, P3}
         Mesh.TextureCoordinates = New PointCollection From {
