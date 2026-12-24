@@ -154,6 +154,20 @@ Public Class MySkin3D
         Visibility = Visibility.Collapsed
     End Sub
 
+    ''' <summary>
+    ''' 档位变化后重新判断要不要显示：模拟档位切换、赞助解锁状态变化时调用。
+    ''' </summary>
+    Public Sub RefreshPlanGate()
+        If SkinBitmap Is Nothing OrElse SkinBitmap.Pic Is Nothing Then Return
+        If Not ModAfdian.PlanAtLeastMilkTea Then
+            BodyGroup.Children.Clear()
+            Visibility = Visibility.Collapsed
+            Return
+        End If
+        Visibility = Visibility.Visible
+        Build()
+    End Sub
+
     ''' <summary>开发者排查用：把控件当前拿到的皮肤原图存到桌面。</summary>
     Public Sub ExportSkin()
         Try

@@ -107,14 +107,26 @@ Friend Module ModAfdian
         If Selected Is Nothing Then Return
         If Selected.Value = AfdianPlans.Length Then
             DevPlanClear()
+            RefreshSkin3DGate()
             Hint("已切回开发者身份（不再模拟赞助档位）", HintType.Green)
             RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI))
             Return
         End If
         Dim Picked As AfdianPlan = AfdianPlans(Selected.Value)
         Settings.Set("SecretDevPlanId", Picked.PlanId)
+        RefreshSkin3DGate()
         Hint($"已模拟档位「{Picked.DisplayName}」，{If(Picked.Themes.Length = 0, "不解锁主题", "解锁：" & ThemesText(Picked.Themes))}", HintType.Green)
         RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI))
+    End Sub
+
+    ''' <summary>档位变了，顺手刷新启动页右侧 3D 模型显不显示（不用重启启动器）。</summary>
+    Private Sub RefreshSkin3DGate()
+        RunInUi(Sub()
+                    Try
+                        If FrmLaunchRight IsNot Nothing Then FrmLaunchRight.Skin3D.RefreshPlanGate()
+                    Catch
+                    End Try
+                End Sub)
     End Sub
 
     ''' <summary>把主题编号翻译成名字，提示里用。</summary>
