@@ -170,40 +170,38 @@ Friend Module ModSign
             IsCopy = True
         End If
 
-        '5. 后台流水线：改版本号 → 先签一次并自检 → 混淆 → 再签一次
+        '5. 后台流水线：混淆 → 改版本号 → 写指纹 → 签名（混淆会重建 PE，所以放在最前面）
         Hint("正在处理：" & Path.GetFileName(SignTarget), HintType.Blue)
         RunInThread(
             Sub()
                 Dim Result As String = ""
-                '改版本号（真的改 exe 里的版本信息，不只是文件名）
-                If Opt.ChangeVersion AndAlso Opt.NewVersion <> "" Then
+                If Opt.Obfuscate Then
+                    '混淆会破坏签名，所以先签一次确认证书和流程都没问题，签完自检再混淆
+                    RunInUi(Sub() Hint("正在试签：" & Path.GetFileName(SignTarget), HintType.Blue))
+                    Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
+                    If Result = "" Then
+                        Dim State As Integer = WinVerifyTrustFile(SignTarget)
+                        If State <> 0 Then
+                            Result = $"试签后自检失败（0x{State:X8}），已在混淆前停止"
+                        Else
+                            RunInUi(Sub() Hint("试签自检通过，开始混淆", HintType.Blue))
+                            Result = ObfuscateFile(SignTarget, Opt)
+                        End If
+                    End If
+                End If
+                '改版本号放在混淆之后：混淆会重建 PE，先改容易被抹掉
+                If Result = "" AndAlso Opt.ChangeVersion AndAlso Opt.NewVersion <> "" Then
                     RunInUi(Sub() Hint("正在改版本号 → " & Opt.NewVersion, HintType.Blue))
                     Result = PatchVersion(SignTarget, Opt.NewVersion)
                 End If
+                '防篡改指纹必须在最终签名之前写进去，签名会把它一起保护起来
+                If Result = "" AndAlso Opt.AntiTamper Then
+                    RunInUi(Sub() Hint("正在写入防篡改指纹", HintType.Blue))
+                    Result = EmbedTamperMark(SignTarget)
+                End If
                 If Result = "" Then
-                    If Opt.Obfuscate Then
-                        '混淆会改文件，所以先签一次确认证书和流程都没问题，签完自检再混淆
-                        RunInUi(Sub() Hint("正在试签：" & Path.GetFileName(SignTarget), HintType.Blue))
-                        Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
-                        If Result = "" Then
-                            Dim State As Integer = WinVerifyTrustFile(SignTarget)
-                            If State <> 0 Then
-                                Result = $"试签后自检失败（0x{State:X8}），已停止，别急着混淆"
-                            Else
-                                RunInUi(Sub() Hint("试签自检通过，开始混淆", HintType.Blue))
-                                Result = ObfuscateFile(SignTarget, Opt)
-                            End If
-                        End If
-                    End If
-                    '防篡改指纹必须在最终签名之前写进去，签名会把它一起保护起来
-                    If Result = "" AndAlso Opt.ObfAntiTamper Then
-                        RunInUi(Sub() Hint("正在写入防篡改指纹", HintType.Blue))
-                        Result = EmbedTamperMark(SignTarget)
-                    End If
-                    If Result = "" Then
-                        RunInUi(Sub() Hint("正在签名：" & Path.GetFileName(SignTarget), HintType.Blue))
-                        Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
-                    End If
+                    RunInUi(Sub() Hint("正在签名：" & Path.GetFileName(SignTarget), HintType.Blue))
+                    Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
                 End If
                 RunInUi(
                     Sub()
@@ -240,8 +238,13 @@ Friend Module ModSign
             Catch
             End Try
             If String.IsNullOrWhiteSpace(OldText) Then Return "读不到原来的版本号，无法改"
-            If OldText.Length <> NewVersion.Length Then
-                Return $"版本号长度必须和原来一致（原来是 {OldText}，{OldText.Length} 位），这次给的是 {NewVersion.Length} 位"
+            '版本资源里的字符串长度是写死的，只能同长度替换；旧的是 0.0.6.0 这种四段，就把新的也补成四段
+            Dim NewText As String = NewVersion
+            While NewText.Split("."c).Length < OldText.Split("."c).Length
+                NewText &= ".0"
+            End While
+            If NewText.Length <> OldText.Length Then
+                Return $"版本号长度必须和原来一致（原来是 {OldText}，{OldText.Length} 位），这次给的是 {NewText}（{NewText.Length} 位）"
             End If
             Dim Parsed As Version = Nothing
             If Not Version.TryParse(NewVersion, Parsed) Then Return "版本号格式不对"
@@ -269,7 +272,7 @@ Friend Module ModSign
 
             '2) 字符串资源里的版本文本：UTF-16LE，同长度整体替换
             Dim OldBytes As Byte() = Text.Encoding.Unicode.GetBytes(OldText)
-            Dim NewBytes As Byte() = Text.Encoding.Unicode.GetBytes(NewVersion)
+            Dim NewBytes As Byte() = Text.Encoding.Unicode.GetBytes(NewText)
             Dim Replaced As Integer = 0
             Dim Index As Integer = 0
             While Index <= Data.Length - OldBytes.Length
@@ -301,7 +304,6 @@ Friend Module ModSign
         Array.Copy(Bytes, 0, Data, Offset, 4)
     End Sub
 
-    ''' <summary>证书是不是挂在硬件令牌上（YubiKey 的 PIV 证书走智能卡密钥库）。</summary>
     '===== 混淆（ConfuserEx CLI）=====
     Private Const ConfuserZipUrl As String = "https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
     Private Const ConfuserZipUrlBackup As String = "https://gh-proxy.com/https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
@@ -382,7 +384,7 @@ Friend Module ModSign
             Xml.AppendLine("</project>")
             IO.File.WriteAllText(ProjPath, Xml.ToString(), Text.Encoding.UTF8)
 
-            Dim Log As New Text.StringBuilder()
+            Dim ProcLog As New Text.StringBuilder()
             Dim Start As New ProcessStartInfo(Cli) With {
                 .Arguments = "-n """ & ProjPath & """",
                 .WorkingDirectory = WorkDir,
@@ -393,11 +395,11 @@ Friend Module ModSign
             Using Proc As Process = Process.Start(Start)
                 AddHandler Proc.OutputDataReceived,
                     Sub(Sender As Object, E As DataReceivedEventArgs)
-                        If E.Data IsNot Nothing Then Log.AppendLine(E.Data)
+                        If E.Data IsNot Nothing Then ProcLog.AppendLine(E.Data)
                     End Sub
                 AddHandler Proc.ErrorDataReceived,
                     Sub(Sender As Object, E As DataReceivedEventArgs)
-                        If E.Data IsNot Nothing Then Log.AppendLine(E.Data)
+                        If E.Data IsNot Nothing Then ProcLog.AppendLine(E.Data)
                     End Sub
                 Proc.BeginOutputReadLine()
                 Proc.BeginErrorReadLine()
@@ -409,7 +411,7 @@ Friend Module ModSign
                     Return "混淆超时（4 分钟），已中止"
                 End If
                 If Proc.ExitCode <> 0 Then
-                    Dim Tail As String = Log.ToString().Trim()
+                    Dim Tail As String = ProcLog.ToString().Trim()
                     If Tail.Length > 400 Then Tail = Tail.Substring(Tail.Length - 400)
                     Return "ConfuserEx 报错：" & Tail
                 End If
@@ -508,6 +510,8 @@ Friend Module ModSign
                 Array.Copy(Data, Trimmed, Existing)
                 Data = Trimmed
             End If
+            'PE 头解析不出来就别写：那样签名前后算出来的哈希会对不上，反而误报
+            If GetSignSensitiveFields(Data) Is Nothing Then Return "这个 exe 的 PE 结构没解析出来，跳过防篡改指纹"
             Dim Hash As Byte() = ComputeTamperHash(Data, Data.Length)
             Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(TamperMagic)
             Using Stream As New IO.FileStream(Target, IO.FileMode.Create, IO.FileAccess.Write)
@@ -603,33 +607,37 @@ Friend Module ModSign
             Dim Md5 As String = HashHex("md5", Raw)
             Dim Sha1 As String = HashHex("sha1", Raw)
             Dim Sha256 As String = HashHex("sha256", Raw)
-            Dim Text As New Text.StringBuilder()
-            Text.AppendLine("证书：" & Cert.GetNameInfo(X509NameType.SimpleName, False))
-            Text.AppendLine("签发者：" & Cert.GetNameInfo(X509NameType.SimpleName, True))
-            Text.AppendLine("序列号：" & Cert.SerialNumber)
-            Text.AppendLine("有效期：" & Cert.NotBefore.ToString("yyyy-MM-dd") & " ~ " & Cert.NotAfter.ToString("yyyy-MM-dd"))
-            Text.AppendLine()
-            Text.AppendLine("把下面三段替换进 Modules/ModSign.vb 的「内置信任数据」：")
-            Text.AppendLine()
-            Text.AppendLine("Private Const PinnedCertMd5Enc As String = """ & VaultEncode(Md5) & """")
-            Text.AppendLine("Private Const PinnedCertSha1Enc As String = """ & VaultEncode(Sha1) & """")
-            Text.AppendLine("Private Const PinnedCertSha256Enc As String = """ & VaultEncode(Sha256) & """")
-            Text.AppendLine()
+            Dim Body As New Text.StringBuilder()
+            Body.AppendLine("证书：" & Cert.GetNameInfo(X509NameType.SimpleName, False))
+            Body.AppendLine("签发者：" & Cert.GetNameInfo(X509NameType.SimpleName, True))
+            Body.AppendLine("序列号：" & Cert.SerialNumber)
+            Body.AppendLine("有效期：" & Cert.NotBefore.ToString("yyyy-MM-dd") & " ~ " & Cert.NotAfter.ToString("yyyy-MM-dd"))
+            Body.AppendLine()
+            Body.AppendLine("把下面三段替换进 Modules/ModSign.vb 的「内置信任数据」：")
+            Body.AppendLine()
+            Body.AppendLine("Private Const PinnedCertMd5Enc As String = " & Chr(34) & VaultEncode(Md5) & Chr(34))
+            Body.AppendLine("Private Const PinnedCertSha1Enc As String = " & Chr(34) & VaultEncode(Sha1) & Chr(34))
+            Body.AppendLine("Private Const PinnedCertSha256Enc As String = " & Chr(34) & VaultEncode(Sha256) & Chr(34))
+            Body.AppendLine()
             If Cert.GetNameInfo(X509NameType.SimpleName, True).Trim() = TrustedRootSubject Then
-                Text.AppendLine("签发者是自家根证书，根证书那几条常量不用动。")
+                Body.AppendLine("签发者是自家根证书，根证书那几条常量不用动。")
             Else
-                Text.AppendLine("注意：签发者不是 " & TrustedRootSubject & "，根证书常量也要换（RootSha1Enc / RootSkiEnc）。")
+                Body.AppendLine("注意：签发者不是 " & TrustedRootSubject & "，根证书常量也要换（RootSha1Enc / RootSkiEnc）。")
             End If
-            Text.AppendLine()
-            Text.AppendLine("（明文指纹）MD5 " & Md5 & vbCrLf & "SHA1 " & Sha1 & vbCrLf & "SHA256 " & Sha256)
-            Dim Result As String = Text.ToString()
-            ClipboardSet(Result, False)
-            MyMsgBox(Result, "白名单常量（已复制）", "确定")
+            Body.AppendLine()
+            Body.AppendLine("（明文指纹）")
+            Body.AppendLine("MD5    " & Md5)
+            Body.AppendLine("SHA1   " & Sha1)
+            Body.AppendLine("SHA256 " & Sha256)
+            Dim Output As String = Body.ToString()
+            ClipboardSet(Output, False)
+            MyMsgBox(Output, "白名单常量（已复制）", "确定")
         Catch ex As Exception
             Hint("输出白名单常量失败：" & ex.Message, HintType.Red)
         End Try
     End Sub
 
+    ''' <summary>证书是不是挂在硬件令牌上（YubiKey 的 PIV 证书走智能卡密钥库）。</summary>
     Private Function IsTokenCert(Cert As X509Certificate2) As Boolean
         Try
             Dim Rsa As RSACryptoServiceProvider = TryCast(Cert.PrivateKey, RSACryptoServiceProvider)

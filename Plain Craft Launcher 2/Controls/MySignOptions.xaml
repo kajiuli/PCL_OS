@@ -23,11 +23,11 @@
                 <my:MyCheckBox x:Name="ChkCtrlFlow" Text="控制流混淆" Margin="0,2,0,0" />
                 <my:MyCheckBox x:Name="ChkResources" Text="资源加密" Margin="0,2,0,0" />
                 <my:MyCheckBox x:Name="ChkAntiDebug" Text="反调试" Margin="0,2,0,0" />
-                <my:MyCheckBox x:Name="ChkAntiTamper" Text="防篡改（写入文件指纹，签名前生效，不影响签名）" Margin="0,2,0,0" />
                 <TextBlock FontSize="12" Foreground="#FF8A8A8A" TextWrapping="Wrap" Margin="0,6,0,0"
                            Text="第一次勾选加密会联网下载 ConfuserEx（约 2 MB），之后走本地缓存。" />
             </StackPanel>
 
+            <my:MyCheckBox x:Name="ChkAntiTamper" Text="防篡改（写入文件指纹，签名前生效，和签名兼容）" Margin="0,16,0,0" />
             <my:MyCheckBox x:Name="ChkExportHash" Text="结束后显示这张证书的白名单常量（三哈希，用于写进内置校验）" Margin="0,16,0,0" />
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
