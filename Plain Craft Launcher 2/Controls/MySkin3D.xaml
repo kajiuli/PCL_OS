@@ -1,0 +1,12 @@
+﻿<UserControl x:Class="MySkin3D"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PCL"
+             Width="64" Height="96" Cursor="SizeAll"
+             Visibility="Collapsed">
+    <Grid Background="Transparent">
+        <Viewport3D x:Name="View" ClipToBounds="True" IsHitTestVisible="False" />
+        <!-- 用一个空白 Border 接鼠标，避免每次移动都做 3D 命中测试 -->
+        <Border Background="Transparent" />
+    </Grid>
+</UserControl>

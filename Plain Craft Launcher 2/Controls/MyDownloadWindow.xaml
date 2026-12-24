@@ -1,0 +1,29 @@
+﻿<Window x:Class="MyDownloadWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:my="clr-namespace:PCL"
+        Title="下载启动器更新" Width="500" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="True"
+        WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" FontFamily="Microsoft YaHei UI">
+    <Border CornerRadius="7" Background="#FBFBFB" Margin="16" MouseLeftButtonDown="PanBack_MouseLeftButtonDown">
+        <Border.Effect>
+            <DropShadowEffect Color="#FF000000" BlurRadius="20" ShadowDepth="4" RenderingBias="Performance" Opacity="0.35" />
+        </Border.Effect>
+        <Grid Margin="22,20,22,18">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="LabTitle" Grid.Row="0" FontSize="19" Foreground="#FF111111" TextTrimming="CharacterEllipsis" Text="正在下载启动器更新" />
+            <TextBlock x:Name="LabState" Grid.Row="1" FontSize="13" Foreground="#FF5C5C5C" TextWrapping="Wrap" Margin="0,12,0,0" Text="正在连接…" />
+            <ProgressBar x:Name="BarProgress" Grid.Row="2" Height="6" Margin="0,12,0,0" Minimum="0" Maximum="100" Value="0"
+                         BorderThickness="0" Background="#FFE6E6E7" Foreground="#FF1370F3" />
+            <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                <my:MyButton x:Name="BtnCancel" Text="取消" ColorType="Normal" Padding="13,0" MinWidth="100" Margin="12,0,0,0" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

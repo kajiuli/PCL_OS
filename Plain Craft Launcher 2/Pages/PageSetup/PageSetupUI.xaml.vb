@@ -1,0 +1,668 @@
+﻿Public Class PageSetupUI
+
+    Private Sub PageSetupUI_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+        '重复加载部分
+        PanBack.ScrollToHome()
+        ThemeCheckAll(True)
+        '未赞助时遮挡主题颜色选择（正式版）
+        If BuildType = BuildTypes.Release Then
+            PanLauncherHide.Visibility = If(ModAfdian.ThemeUnlocked, Visibility.Collapsed, Visibility.Visible)
+        End If
+        '当前能解锁哪些赞助主题：真实赞助全开，开发者身份也全开（方便自己试效果）
+        Dim UnlockedThemes As New List(Of Integer)
+        '真实赞助：按订单命中的档位给对应主题
+        If ModAfdian.DonationUnlocked Then UnlockedThemes.AddRange(ModAfdian.DonationThemes)
+        '开发者身份：全部主题直接可用，方便自己试
+        If ModGithub.GithubDeveloper Then
+            UnlockedThemes.AddRange(New Integer() {6, 7, 10, 11, 12, 13, 14, 25, 26, 27, 28})
+        End If
+        '开发者选了模拟档位，就按那个档位收窄，用来测「某个档位只开哪几个主题」
+        If ModAfdian.DevPlanId <> "" Then
+            UnlockedThemes.Clear()
+            UnlockedThemes.AddRange(ModAfdian.DevPlanThemes)
+        End If
+        '身份提示与退出登录入口，方便重新走一遍验证流程
+        If ModAfdian.DonationUnlocked Then
+            PanLauncherAccount.Visibility = Visibility.Visible
+            LabLauncherAccount.Text = "当前身份：爱发电赞助已解锁"
+        ElseIf ModAfdian.DevPlanId <> "" Then
+            PanLauncherAccount.Visibility = Visibility.Visible
+            LabLauncherAccount.Text = "当前身份：开发者模拟档位"
+        ElseIf ModGithub.GithubDeveloper Then
+            PanLauncherAccount.Visibility = Visibility.Visible
+            LabLauncherAccount.Text = "当前身份：GitHub 开发者验证"
+        Else
+            PanLauncherAccount.Visibility = Visibility.Collapsed
+        End If
+        '活跃橙：看最近 30 天的活跃天数，开发者身份也放行（方便自己试）
+        RadioLauncherTheme9.IsEnabled = ModAfdian.ActiveThemeUnlocked
+        RadioLauncherTheme9.ToolTip = If(ModGithub.GithubDeveloper,
+                                          "开发者验证已通过，可以直接选",
+                                          If(ModAfdian.ActiveThemeUnlocked,
+                                             "已解锁，可以直接选",
+                                             $"活跃度不够：最近 30 天里用满 {ModAfdian.ActiveDaysRequired} 天就能解锁（当前 {ModAfdian.ActiveDays} 天）"))
+        '赞助主题按档位逐个放行
+        RadioLauncherTheme25.IsEnabled = UnlockedThemes.Contains(25)
+        RadioLauncherTheme25.ToolTip = If(RadioLauncherTheme25.IsEnabled, "已解锁，可以直接选", "咖啡档 ¥21.00 解锁：雾面玻璃，配合背景模糊")
+        RadioLauncherTheme26.IsEnabled = UnlockedThemes.Contains(26)
+        RadioLauncherTheme26.ToolTip = If(RadioLauncherTheme26.IsEnabled, "已解锁，可以直接选", "咖啡档 ¥21.00 解锁：带一点水色的通透")
+        RadioLauncherTheme27.IsEnabled = UnlockedThemes.Contains(27)
+        RadioLauncherTheme27.ToolTip = If(RadioLauncherTheme27.IsEnabled, "已解锁，可以直接选", "咖啡档 ¥21.00 解锁：厚实的金色")
+        RadioLauncherTheme28.IsEnabled = UnlockedThemes.Contains(28)
+        RadioLauncherTheme28.ToolTip = If(RadioLauncherTheme28.IsEnabled, "已解锁，可以直接选", "奶茶档 ¥13.14 及以上解锁：秋天的金黄")
+        '隐藏主题：可能被游戏内条件（正版登录、次数、解密）解锁，也可能由当前档位放行
+        '提示要按来源写，别把「正版」写成「爱发电」
+        Dim BySpent6 As Boolean = UnlockedThemes.Contains(6)
+        Dim BySpent7 As Boolean = UnlockedThemes.Contains(7)
+        Dim BySpent10 As Boolean = UnlockedThemes.Contains(10)
+        Dim BySpent11 As Boolean = UnlockedThemes.Contains(11)
+        Dim BySpent12 As Boolean = UnlockedThemes.Contains(12)
+        Dim BySpent13 As Boolean = UnlockedThemes.Contains(13)
+        Dim BySpent14 As Boolean = UnlockedThemes.Contains(14)
+        Dim SpentTip As String = If(ModAfdian.DonationUnlocked, "爱发电赞助已解锁", "开发者身份已解锁")
+
+        '铁杆粉：只要赞助过（任何档位，过期也算）就永久保留
+        Dim BySponsor6 As Boolean = BySpent6 OrElse ModAfdian.EverSponsored
+        RadioLauncherTheme6.IsEnabled = BySponsor6 OrElse ThemeCheckOne(6)
+        RadioLauncherTheme6.ToolTip = If(ThemeCheckOne(6), "99 次重逢的喜悦",
+                                         If(ModAfdian.EverSponsored, "感谢你曾经赞助过 PCL OS，已永久解锁",
+                                            If(BySpent6, SpentTip, "99 次重逢的喜悦")))
+        RadioLauncherTheme7.IsEnabled = BySpent7 OrElse ThemeCheckOne(7)
+        RadioLauncherTheme7.ToolTip = If(ThemeCheckOne(7), "072 101 108 112 032 068 101 118 032 048 046 052 046 052", If(BySpent7, SpentTip, "072 101 108 112 032 068 101 118 032 048 046 052 046 052"))
+        RadioLauncherTheme10.IsEnabled = BySpent10 OrElse ThemeCheckOne(10)
+        RadioLauncherTheme10.ToolTip = If(ThemeCheckOne(10), "正版登录已解锁，感谢你支持正版游戏", If(BySpent10, SpentTip, "进行一次正版登录，支持正版游戏！"))
+        RadioLauncherTheme12.IsEnabled = BySpent12 OrElse ThemeCheckOne(12)
+        RadioLauncherTheme12.ToolTip = If(ThemeCheckOne(12), "滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多", If(BySpent12, SpentTip, "滑稽树上滑稽果，滑稽树下你和我，滑稽之日搞事情，欢乐多又多"))
+        RadioLauncherTheme13.IsEnabled = BySpent13 OrElse ThemeCheckOne(13)
+        RadioLauncherTheme13.ToolTip = If(ThemeCheckOne(13), "这就是传说中的欧皇了吧", If(BySpent13, SpentTip, "这就是传说中的欧皇了吧"))
+        RadioLauncherTheme14.IsEnabled = BySpent14 OrElse ThemeCheckOne(14)
+        RadioLauncherTheme14.ToolTip = If(ThemeCheckOne(14), "五个隐藏主题都解锁了", If(BySpent14, SpentTip, "需要解锁五个隐藏主题"))
+        RadioLauncherTheme11.IsEnabled = BySpent11 OrElse ThemeCheckOne(11)
+        RadioLauncherTheme11.ToolTip = "右键打开解密游戏入口"
+        '极客蓝上原有一层透明的解密入口遮罩，放行后要撤掉才能真正选中（右键仍可打开解密入口）
+        LabLauncherTheme11Click.Visibility = If(BySpent11, Visibility.Collapsed, Visibility.Visible)
+
+        '解锁失效时，把仍在用的赞助专属主题回落到默认主题
+        Dim CurrentTheme As Integer = Settings.Get(Of Integer)("UiLauncherTheme")
+        If (CurrentTheme >= 25 AndAlso CurrentTheme <= 28) AndAlso Not UnlockedThemes.Contains(CurrentTheme) Then
+            Settings.Set("UiLauncherTheme", 0)
+        End If
+        '活跃橙只看活跃度（含开发者放行），活跃度不够就别留着
+        If CurrentTheme = 9 AndAlso Not ModAfdian.ActiveThemeUnlocked Then
+            Settings.Set("UiLauncherTheme", 0)
+        End If
+        If ThemeDontClick <> 0 Then
+            Dim NewText As String = Nothing
+            Select Case ThemeDontClick
+                Case 1
+                    NewText = "眼瞎白"
+                Case 2
+                    NewText = "真·滑稽彩"
+            End Select
+            For Each Control In PanLauncherTheme.Children
+                If (TypeOf Control Is MyRadioBox) AndAlso CType(Control, MyRadioBox).IsEnabled Then CType(Control, MyRadioBox).Text = NewText
+            Next
+        End If
+
+        AniControlEnabled += 1
+        Refresh() '#4826
+        AniControlEnabled -= 1
+
+        '非重复加载部分
+        Static Reloaded As Boolean = False
+        If Reloaded Then Return
+        Reloaded = True
+
+        SliderLoad()
+
+    End Sub
+    Public Sub Refresh()
+        Try
+            SettingService.RefreshSettings(Me)
+            BackgroundRefresh(False, False)
+
+            '标题栏
+            CheckLogoLeft.Visibility = If(RadioLogoType0.Checked, Visibility.Visible, Visibility.Collapsed)
+            PanLogoText.Visibility = If(RadioLogoType2.Checked, Visibility.Visible, Visibility.Collapsed)
+            PanLogoChange.Visibility = If(RadioLogoType3.Checked, Visibility.Visible, Visibility.Collapsed)
+
+            '背景音乐
+            MusicRefreshUI()
+
+            '主页
+            OnMainPageTypeChanged()
+        Catch ex As NullReferenceException
+            Logger.Error(ex, "个性化设置项存在异常，已被自动重置", LogBehavior.Alert)
+            Reset()
+        Catch ex As Exception
+            Logger.Error(ex, "重载个性化设置时出错")
+        End Try
+    End Sub
+    Public Sub Reset()
+        Try
+            SettingService.ResetSettings(Me)
+            Logger.Info("已初始化个性化设置！")
+            Hint("已初始化个性化设置", HintType.Green, False)
+        Catch ex As Exception
+            Logger.Error(ex, "初始化个性化设置失败", LogBehavior.Alert)
+        End Try
+        Refresh()
+    End Sub
+
+    '背景图片
+    Private Sub BtnUIBgOpen_Click(sender As Object, e As EventArgs) Handles BtnBackgroundOpen.Click
+        OpenExplorer(Paths.Base & "PCL\Pictures\")
+    End Sub
+    Private Sub BtnBackgroundRefresh_Click(sender As Object, e As EventArgs) Handles BtnBackgroundRefresh.Click
+        BackgroundRefresh(True, True)
+    End Sub
+    Public Sub BackgroundRefreshUI(Show As Boolean, Count As Integer)
+        If IsNothing(PanBackgroundOpacity) Then Return
+        If Show Then
+            PanBackgroundOpacity.Visibility = Visibility.Visible
+            PanBackgroundBlur.Visibility = Visibility.Visible
+            PanBackgroundSuit.Visibility = Visibility.Visible
+            BtnBackgroundClear.Visibility = Visibility.Visible
+            CardBackground.Title = "背景图片（" & Count & " 张）"
+        Else
+            PanBackgroundOpacity.Visibility = Visibility.Collapsed
+            PanBackgroundBlur.Visibility = Visibility.Collapsed
+            PanBackgroundSuit.Visibility = Visibility.Collapsed
+            BtnBackgroundClear.Visibility = Visibility.Collapsed
+            CardBackground.Title = "背景图片"
+        End If
+        CardBackground.TriggerForceResize()
+    End Sub
+    Private Sub BtnBackgroundClear_Click(sender As Object, e As EventArgs) Handles BtnBackgroundClear.Click
+        If MyMsgBox("即将删除背景图片文件夹中的所有文件。" & vbCrLf & "此操作不可撤销，是否确定？", "警告",, "取消", IsWarn:=True) = 1 Then
+            DirectoryUtils.Delete(Paths.Base & "PCL\Pictures")
+            BackgroundRefresh(False, True)
+            Hint("背景图片已清空！", HintType.Green)
+        End If
+    End Sub
+    ''' <summary>
+    ''' 刷新背景图片及设置页 UI。
+    ''' </summary>
+    ''' <param name="IsHint">是否显示刷新提示。</param>
+    ''' <param name="Refresh">是否刷新图片显示。</param>
+    Public Shared Sub BackgroundRefresh(IsHint As Boolean, Refresh As Boolean)
+        Try
+
+            '获取可用的图片文件
+            DirectoryUtils.Create(Paths.Base & "PCL\Pictures\")
+            Dim Pic As New List(Of String)
+            For Each File In DirectoryUtils.EnumerateFiles(Paths.Base & "PCL\Pictures\", True)
+                Dim Extension As String = PathUtils.GetExtension(File)
+                If Extension <> "ini" AndAlso Extension <> "db" Then Pic.Add(File) '文件夹可能会被加入 .ini 和 thumbs.db
+            Next
+            '加载
+            If Not Pic.Any() Then
+                If Refresh Then
+                    If FrmMain.ImgBack.Visibility = Visibility.Collapsed Then
+                        If IsHint Then Hint("未检测到可用背景图片！", HintType.Red)
+                    Else
+                        FrmMain.ImgBack.Visibility = Visibility.Collapsed
+                        If IsHint Then Hint("背景图片已清除！", HintType.Green)
+                    End If
+                End If
+                If Not IsNothing(FrmSetupUI) Then FrmSetupUI.BackgroundRefreshUI(False, 0)
+            Else
+                If Refresh Then
+                    Dim Address As String = RandomOne(Pic)
+                    Try
+                        Logger.Info($"加载背景图片：{Address}")
+                        FrmMain.ImgBack.Background = New MyBitmap(Address)
+                        FrmMain.ImgBack.Visibility = Visibility.Visible
+                        FrmMain.UpdateBackgroundAndTitleBar()
+                        If IsHint Then Hint("背景图片已刷新：" & PathUtils.GetLastPart(Address), HintType.Green, False)
+                    Catch ex As Exception
+                        If ex.Message.Contains("参数无效") Then
+                            Logger.Error($"刷新背景图片失败，该图片文件可能并非标准格式。{vbCrLf}你可以尝试使用画图打开该文件并重新保存，这会让图片变为标准格式。{vbCrLf}文件：{Address}", LogBehavior.Alert)
+                        Else
+                            Logger.Error(ex, $"刷新背景图片失败（{Address}）", LogBehavior.Alert)
+                        End If
+                    End Try
+                End If
+                If Not IsNothing(FrmSetupUI) Then FrmSetupUI.BackgroundRefreshUI(True, Pic.Count)
+            End If
+
+        Catch ex As Exception
+            Logger.Error(ex, "刷新背景图片时出现未知错误")
+        End Try
+    End Sub
+
+    '顶部栏
+    Private Sub BtnLogoChange_Click(sender As Object, e As EventArgs) Handles BtnLogoChange.Click
+        Dim FileName As String = Dialogs.SelectFile("选择图片", False, filter:={({"png", "jpg", "jpeg", "gif", "webp"}, "常用图片文件")}).FirstOrDefault()
+        If String.IsNullOrEmpty(FileName) Then Return
+        Dim TargetPath As String = Paths.Base & "PCL\Logo.png"
+        Try
+            '复制文件
+            FileUtils.Copy(FileName, TargetPath)
+            '设置当前显示
+            FrmMain.ImageTitleLogo.Source = Nothing '防止因为 Source 属性前后的值相同而不更新 (#5628)
+            FrmMain.ImageTitleLogo.Source = TargetPath
+        Catch ex As Exception
+            If ex.Message.Contains("参数无效") Then
+                Logger.Error($"改变标题栏图片失败，该图片文件可能并非标准格式。{vbCrLf}你可以尝试使用画图打开该文件并重新保存，这会让图片变为标准格式。{vbCrLf}文件：{TargetPath}", LogBehavior.Alert)
+            Else
+                Logger.Error(ex, "设置标题栏图片失败", LogBehavior.Alert)
+            End If
+            FrmMain.ImageTitleLogo.Source = Nothing
+        End Try
+    End Sub
+    Private Sub RadioLogoType3_Check(sender As Object, e As RouteEventArgs) Handles RadioLogoType3.PreviewCheck
+        If Not (AniControlEnabled = 0 AndAlso e.RaiseByMouse) Then Return
+Refresh:
+        '已有图片则不再选择
+        Dim TargetPath As String = Paths.Base & "PCL\Logo.png"
+        If FileUtils.Exists(TargetPath) Then
+            Try
+                FrmMain.ImageTitleLogo.Source = Nothing '防止因为 Source 属性前后的值相同而不更新 (#5628)
+                FrmMain.ImageTitleLogo.Source = TargetPath
+            Catch ex As Exception
+                If ex.Message.Contains("参数无效") Then
+                    Logger.Error($"改变标题栏图片失败，该图片文件可能并非标准格式。{vbCrLf}你可以尝试使用画图打开该文件并重新保存，这会让图片变为标准格式。{vbCrLf}文件：{TargetPath}", LogBehavior.Alert)
+                Else
+                    Logger.Error(ex, "调整标题栏图片失败", LogBehavior.Alert)
+                End If
+                FrmMain.ImageTitleLogo.Source = Nothing
+                e.Handled = True
+                Try
+                    FileUtils.Delete(TargetPath)
+                Catch exx As Exception
+                    Logger.Error(exx, "清理错误的标题栏图片失败", LogBehavior.Alert)
+                End Try
+            End Try
+            Return
+        End If
+        '没有图片则要求选择
+        Dim FileName As String = Dialogs.SelectFile("选择图片", False, filter:={({"png", "jpeg", "jpg", "gif", "webp"}, "常用图片文件")}).FirstOrDefault()
+        If String.IsNullOrEmpty(FileName) Then
+            FrmMain.ImageTitleLogo.Source = Nothing
+            e.Handled = True
+        Else
+            Try
+                FileUtils.Copy(FileName, TargetPath)
+                GoTo Refresh
+            Catch ex As Exception
+                Logger.Error(ex, "复制标题栏图片失败", LogBehavior.Alert)
+            End Try
+        End If
+    End Sub
+    Private Sub BtnLogoDelete_Click(sender As Object, e As EventArgs) Handles BtnLogoDelete.Click
+        Try
+            FileUtils.Delete(Paths.Base & "PCL\Logo.png")
+            RadioLogoType1.SetChecked(True, True)
+            Hint("标题栏图片已清空！", HintType.Green)
+        Catch ex As Exception
+            Logger.Error(ex, "清空标题栏图片失败", LogBehavior.Alert)
+        End Try
+    End Sub
+
+    '背景音乐
+    Private Sub BtnMusicOpen_Click(sender As Object, e As EventArgs) Handles BtnMusicOpen.Click
+        OpenExplorer(Paths.Base & "PCL\Musics\")
+    End Sub
+    Private Sub BtnMusicRefresh_Click(sender As Object, e As EventArgs) Handles BtnMusicRefresh.Click
+        MusicRefreshPlay(True)
+    End Sub
+    Public Sub MusicRefreshUI()
+        If PanBackgroundOpacity Is Nothing Then Return
+        If MusicAllList.Any Then
+            PanMusicVolume.Visibility = Visibility.Visible
+            PanMusicDetail.Visibility = Visibility.Visible
+            BtnMusicClear.Visibility = Visibility.Visible
+            CardMusic.Title = "背景音乐（" &
+                DirectoryUtils.EnumerateFiles(Paths.Base & "PCL\Musics\", True).Count(Function(f) Not {"ini", "jpg", "txt", "cfg", "lrc", "db", "png"}.Contains(PathUtils.GetExtension(f))) &
+                " 首）"
+        Else
+            PanMusicVolume.Visibility = Visibility.Collapsed
+            PanMusicDetail.Visibility = Visibility.Collapsed
+            BtnMusicClear.Visibility = Visibility.Collapsed
+            CardMusic.Title = "背景音乐"
+        End If
+        CardMusic.TriggerForceResize()
+    End Sub
+    Private Sub BtnMusicClear_Click(sender As Object, e As EventArgs) Handles BtnMusicClear.Click
+        If MyMsgBox("即将删除背景音乐文件夹中的所有文件。" & vbCrLf & "此操作不可撤销，是否确定？", "警告",, "取消", IsWarn:=True) = 1 Then
+            RunInThread(
+            Sub()
+                Hint("正在删除背景音乐……")
+                '停止播放音乐
+                MusicNAudio = Nothing
+                MusicWaitingList = New List(Of String)
+                MusicAllList = New List(Of String)
+                Thread.Sleep(200)
+                '删除文件
+                Try
+                    DirectoryUtils.Delete(Paths.Base & "PCL\Musics")
+                    Hint("背景音乐已删除！", HintType.Green)
+                Catch ex As Exception
+                    Logger.Error(ex, "删除背景音乐失败", LogBehavior.Alert)
+                End Try
+                Try
+                    DirectoryUtils.Create(Paths.Base & "PCL\Musics\")
+                    RunInUi(Sub() MusicRefreshPlay(False))
+                Catch ex As Exception
+                    Logger.Error(ex, "重建背景音乐文件夹失败", LogBehavior.Alert)
+                End Try
+            End Sub)
+        End If
+    End Sub
+    Private Sub CheckMusicStart_Change() Handles CheckMusicStart.Change
+        If AniControlEnabled <> 0 Then Return
+        If CheckMusicStart.Checked Then CheckMusicStop.Checked = False
+    End Sub
+    Private Sub CheckMusicStop_Change() Handles CheckMusicStop.Change
+        If AniControlEnabled <> 0 Then Return
+        If CheckMusicStop.Checked Then CheckMusicStart.Checked = False
+    End Sub
+
+    '主页
+    Private Sub BtnCustomFile_Click(sender As Object, e As EventArgs) Handles BtnCustomFile.Click
+        Try
+            If FileUtils.Exists(Paths.Base & "PCL\Custom.xaml") Then
+                If MyMsgBox("当前已存在布局文件，继续生成教学文件将会覆盖现有布局文件！", "覆盖确认", "继续", "取消", IsWarn:=True) = 2 Then Return
+            End If
+            ExtractResources(Paths.Base & "PCL\Custom.xaml", "Custom")
+            Hint("教学文件已生成！", HintType.Green)
+            OpenExplorer(Paths.Base & "PCL\Custom.xaml")
+        Catch ex As Exception
+            Logger.Error(ex, "生成教学文件失败")
+        End Try
+    End Sub
+    Private Sub BtnCustomRefresh_Click() Handles BtnCustomRefresh.Click
+        FrmLaunchRight.ForceRefresh()
+        Hint("已刷新主页！", HintType.Green)
+    End Sub
+    Private Sub BtnCustomTutorial_Click(sender As Object, e As EventArgs) Handles BtnCustomTutorial.Click
+        MyMsgBox("1. 点击 生成教学文件 按钮，这会在 PCL 文件夹下生成 Custom.xaml 布局文件。" & vbCrLf &
+                 "2. 使用记事本等工具打开这个文件并进行修改，修改完记得保存。" & vbCrLf &
+                 "3. 点击 刷新主页 按钮，查看主页现在长啥样了。" & vbCrLf &
+                 vbCrLf &
+                 "你可以在生成教学文件后直接刷新主页，对照着进行修改，更有助于理解。" & vbCrLf &
+                 "直接将主页文件拖进 PCL 窗口也可以快捷加载。", "主页自定义教程")
+    End Sub
+    Public Shared Sub OnMainPageTypeChanged()
+        If FrmSetupUI Is Nothing Then Return
+        Select Case CInt(Settings.Get(Of Integer)("UiCustomType"))
+            Case 0 '无
+                FrmSetupUI.PanCustomPreset.Visibility = Visibility.Collapsed
+                FrmSetupUI.PanCustomLocal.Visibility = Visibility.Collapsed
+                FrmSetupUI.PanCustomNet.Visibility = Visibility.Collapsed
+                FrmSetupUI.HintCustom.Visibility = Visibility.Collapsed
+                FrmSetupUI.HintCustomWarn.Visibility = Visibility.Collapsed
+            Case 1 '本地
+                FrmSetupUI.PanCustomPreset.Visibility = Visibility.Collapsed
+                FrmSetupUI.PanCustomLocal.Visibility = Visibility.Visible
+                FrmSetupUI.PanCustomNet.Visibility = Visibility.Collapsed
+                FrmSetupUI.HintCustom.Visibility = Visibility.Visible
+                FrmSetupUI.HintCustomWarn.Visibility = If(Settings.Get(Of Boolean)("HintCustomWarn"), Visibility.Collapsed, Visibility.Visible)
+                FrmSetupUI.HintCustom.Text = $"从 PCL 文件夹下的 Custom.xaml 读取主页内容。{vbCrLf}你可以手动编辑该文件，向主页添加文本、图片、常用网站、快捷启动等功能。"
+                CustomEventService.SetEventType(FrmSetupUI.HintCustom, CustomEvent.EventType.None)
+            Case 2 '联网
+                FrmSetupUI.PanCustomPreset.Visibility = Visibility.Collapsed
+                FrmSetupUI.PanCustomLocal.Visibility = Visibility.Collapsed
+                FrmSetupUI.PanCustomNet.Visibility = Visibility.Visible
+                FrmSetupUI.HintCustom.Visibility = Visibility.Visible
+                FrmSetupUI.HintCustomWarn.Visibility = If(Settings.Get(Of Boolean)("HintCustomWarn"), Visibility.Collapsed, Visibility.Visible)
+                FrmSetupUI.HintCustom.Text = $"从指定网址联网获取主页内容。服主也可以用于动态更新服务器公告。{vbCrLf}如果你制作了稳定运行的联网主页，可以点击这条提示投稿，若合格即可加入预设！"
+                CustomEventService.SetEventType(FrmSetupUI.HintCustom, CustomEvent.EventType.打开网页)
+                CustomEventService.SetEventData(FrmSetupUI.HintCustom, "https://github.com/Meloong-Git/PCL/discussions/2528")
+            Case 3 '预设
+                FrmSetupUI.PanCustomPreset.Visibility = Visibility.Visible
+                FrmSetupUI.PanCustomLocal.Visibility = Visibility.Collapsed
+                FrmSetupUI.PanCustomNet.Visibility = Visibility.Collapsed
+                FrmSetupUI.HintCustom.Visibility = Visibility.Collapsed
+                FrmSetupUI.HintCustomWarn.Visibility = Visibility.Collapsed
+        End Select
+        FrmSetupUI.CardCustom.TriggerForceResize()
+    End Sub
+
+    '爱发电账号解锁
+    '开发者身份验证（GitHub Device Flow）
+    Private Sub BtnLauncherHideAfdian_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherHideAfdian.Click
+        AfdianUnlockInteractive()
+    End Sub
+
+    '开发者模拟档位：选哪个档位就只解锁哪个档位的主题
+
+    '退出登录：清掉爱发电身份和 GitHub 开发者标记，重新进一遍设置页刷新界面
+    Private Sub BtnLauncherSignOut_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnLauncherSignOut.Click
+        If MyMsgBox("退出后需要重新验证身份，主题解锁会暂时失效（已选中的赞助主题会回落到默认主题）。" & vbCrLf &
+                    "确定退出吗？", "退出登录", "退出", "算了") <> 1 Then Return
+        ModAfdian.AfdianSignOut()
+        ModAfdian.DevPlanClear()
+        ModGithub.GithubSignOut()
+        '开发者身份没了，左侧「开发者」菜单也要当场撤掉
+        FrmMain.RefreshDeveloperMenu()
+        FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI)
+    End Sub
+
+    '主题
+    Private Sub LabLauncherTheme5Unlock_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs) Handles LabLauncherTheme5Unlock.MouseLeftButtonUp
+        RadioLauncherTheme5Gray.Opacity -= 0.7
+        RadioLauncherTheme5.Opacity += 0.7
+        AniStart({
+            AaOpacity(RadioLauncherTheme5Gray, 1, 1000 * AniSpeed, 500 * AniSpeed, New AniEaseInFluent),
+            AaOpacity(RadioLauncherTheme5, -1, 1000 * AniSpeed, 500 * AniSpeed, New AniEaseInFluent)
+        }, "ThemeUnlock")
+        If RadioLauncherTheme5Gray.Opacity < 0.02 Then
+            ThemeUnlock(5, UnlockHint:="隐藏主题 玄素黑 已解锁！")
+            AniStop("ThemeUnlock")
+            RadioLauncherTheme5.Checked = True
+        End If
+    End Sub
+    Private Sub LabLauncherTheme11Click_MouseLeftButtonUp() Handles LabLauncherTheme11Click.MouseLeftButtonUp, RadioLauncherTheme11.MouseRightButtonUp
+        If LabLauncherTheme11Click.Visibility = Visibility.Collapsed OrElse If(LabLauncherTheme11Click.ToolTip, "").ToString.Contains("点击") Then
+            If MyMsgBox(
+                "1. 不爬取或攻击相关服务或网站，不盗取相关账号，没有谜题可以或需要以此来解决。" & vbCrLf &
+                "2. 不得篡改或损毁相关公开信息，请尽量让它们保持原状。" & vbCrLf &
+                "3. 在你感到迷茫的时候，看看回声洞可能会给你带来惊喜。" & vbCrLf & vbCrLf &
+                "若违规，可能会被从任意相关群中踢出！",
+                "解密游戏的基本规则", "我知道了", "恕我拒绝") = 1 Then
+                MyMsgBox("你需要用自己的智慧来找到下一步的线索……" & vbCrLf &
+                         "初始线索：gnp.dorC61\60\20\0202\moc.x1xa.2s\\:sp" & "T".Lower & "th", "解密游戏") '防止触发病毒检测规则
+            End If
+        End If
+    End Sub
+
+    '主题自定义
+    Private Sub RadioLauncherTheme14_Change(sender As Object, e As RouteEventArgs) Handles RadioLauncherTheme14.Changed
+        If RadioLauncherTheme14.Checked Then
+            If LabLauncherHue.Visibility = Visibility.Visible Then Return
+            LabLauncherHue.Visibility = Visibility.Visible
+            SliderLauncherHue.Visibility = Visibility.Visible
+            LabLauncherSat.Visibility = Visibility.Visible
+            SliderLauncherSat.Visibility = Visibility.Visible
+            LabLauncherDelta.Visibility = Visibility.Visible
+            SliderLauncherDelta.Visibility = Visibility.Visible
+            LabLauncherLight.Visibility = Visibility.Visible
+            SliderLauncherLight.Visibility = Visibility.Visible
+        Else
+            If LabLauncherHue.Visibility = Visibility.Collapsed Then Return
+            LabLauncherHue.Visibility = Visibility.Collapsed
+            SliderLauncherHue.Visibility = Visibility.Collapsed
+            LabLauncherSat.Visibility = Visibility.Collapsed
+            SliderLauncherSat.Visibility = Visibility.Collapsed
+            LabLauncherDelta.Visibility = Visibility.Collapsed
+            SliderLauncherDelta.Visibility = Visibility.Collapsed
+            LabLauncherLight.Visibility = Visibility.Collapsed
+            SliderLauncherLight.Visibility = Visibility.Collapsed
+        End If
+        CardLauncher.TriggerForceResize()
+    End Sub
+    Private Sub HSL_Change() Handles SliderLauncherHue.Change, SliderLauncherLight.Change, SliderLauncherSat.Change, SliderLauncherDelta.Change
+        If AniControlEnabled <> 0 OrElse SliderLauncherSat Is Nothing OrElse Not SliderLauncherSat.IsLoaded Then Return
+        ThemeRefresh()
+    End Sub
+
+#Region "功能隐藏"
+
+    Private Shared _HiddenForceShow As Boolean = False
+    ''' <summary>
+    ''' 是否强制显示被禁用的功能。
+    ''' </summary>
+    Public Shared Property HiddenForceShow As Boolean
+        Get
+            Return _HiddenForceShow
+        End Get
+        Set(value As Boolean)
+            _HiddenForceShow = value
+            HiddenRefresh()
+        End Set
+    End Property
+
+    ''' <summary>
+    ''' 更新功能隐藏带来的显示变化。
+    ''' </summary>
+    Public Shared Sub HiddenRefresh() Handles Me.Loaded
+        If FrmMain.PanTitleSelect Is Nothing OrElse Not FrmMain.PanTitleSelect.IsLoaded Then Return
+        Try
+            '顶部栏
+            If Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenPageDownload") AndAlso Settings.Get(Of Boolean)("UiHiddenPageSetup") AndAlso Settings.Get(Of Boolean)("UiHiddenPageOther") Then
+                '顶部栏已被全部隐藏
+                FrmMain.PanTitleSelect.Visibility = Visibility.Collapsed
+            Else
+                '顶部栏未被全部隐藏
+                FrmMain.PanTitleSelect.Visibility = Visibility.Visible
+                FrmMain.BtnTitleSelect1.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenPageDownload"), Visibility.Collapsed, Visibility.Visible)
+                FrmMain.BtnTitleSelect3.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenPageSetup"), Visibility.Collapsed, Visibility.Visible)
+                FrmMain.BtnTitleSelect4.Visibility = Visibility.Visible
+                FrmMain.BtnTitleHelp.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenOtherHelp"), Visibility.Collapsed, Visibility.Visible)
+                FrmMain.BtnTitleAbout.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenOtherAbout"), Visibility.Collapsed, Visibility.Visible)
+            End If
+            '功能
+            FrmLaunchLeft.RefreshButtonsUI()
+            If FrmSetupUI IsNot Nothing Then
+                FrmSetupUI.CardSwitch.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenFunctionHidden"), Visibility.Collapsed, Visibility.Visible)
+            End If
+            '设置子页面
+            If FrmSetupLeft IsNot Nothing Then
+                FrmSetupLeft.ItemLaunch.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenSetupLaunch"), Visibility.Collapsed, Visibility.Visible)
+                FrmSetupLeft.ItemUI.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenSetupUi"), Visibility.Collapsed, Visibility.Visible)
+                FrmSetupLeft.ItemSystem.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenSetupSystem"), Visibility.Collapsed, Visibility.Visible)
+                '隐藏左边选择卡
+                Dim AvaliableCount As Integer = 0
+                If Not Settings.Get(Of Boolean)("UiHiddenSetupLaunch") Then AvaliableCount += 1
+                If Not Settings.Get(Of Boolean)("UiHiddenSetupUi") Then AvaliableCount += 1
+                If Not Settings.Get(Of Boolean)("UiHiddenSetupSystem") Then AvaliableCount += 1
+                FrmSetupLeft.PanItem.Visibility = If(AvaliableCount < 2 AndAlso Not HiddenForceShow, Visibility.Collapsed, Visibility.Visible)
+            End If
+            '更多子页面
+            Dim OtherAvaliableCount As Integer = 0
+            If Not Settings.Get(Of Boolean)("UiHiddenOtherHelp") Then OtherAvaliableCount += 1
+            If Not Settings.Get(Of Boolean)("UiHiddenOtherAbout") Then OtherAvaliableCount += 1
+            If FrmOtherLeft IsNot Nothing Then
+                FrmOtherLeft.ItemHelp.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenOtherHelp"), Visibility.Collapsed, Visibility.Visible)
+                FrmOtherLeft.ItemAbout.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenOtherAbout"), Visibility.Collapsed, Visibility.Visible)
+                '隐藏左边选择卡
+                FrmOtherLeft.PanItem.Visibility = If(OtherAvaliableCount < 2 AndAlso Not HiddenForceShow, Visibility.Collapsed, Visibility.Visible)
+            End If
+
+            '各个页面的入口
+            If FrmMain.PageCurrent = FormMain.PageType.InstanceSelect Then FrmSelectRight.BtnEmptyDownload_Loaded()
+            If FrmMain.PageCurrent = FormMain.PageType.Launch Then FrmLaunchLeft.RefreshButtonsUI()
+            If FrmMain.PageCurrent = FormMain.PageType.InstanceSetup AndAlso FrmInstanceModDisabled IsNot Nothing Then FrmInstanceModDisabled.BtnDownload_Loaded()
+            '备注
+            If FrmSetupUI IsNot Nothing Then FrmSetupUI.CardSwitch.Title = If(HiddenForceShow, "功能隐藏（已暂时关闭，按 F12 以重新启用）", "功能隐藏")
+        Catch ex As Exception
+            Logger.Error(ex, "刷新功能隐藏项目失败")
+        End Try
+    End Sub
+
+    'UI 协同改变
+    Private Sub HiddenSetupMain() Handles CheckHiddenPageSetup.Change
+        '设置主页面
+        If CheckHiddenPageSetup.Checked Then
+            '开启
+            CheckHiddenSetupLaunch.Checked = True
+            CheckHiddenSetupSystem.Checked = True
+            CheckHiddenSetupUI.Checked = True
+        Else
+            '关闭
+            If Settings.Get(Of Boolean)("UiHiddenSetupLaunch") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupUi") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupSystem") Then
+                CheckHiddenSetupLaunch.Checked = False
+                CheckHiddenSetupSystem.Checked = False
+                CheckHiddenSetupUI.Checked = False
+            End If
+        End If
+    End Sub
+    Private Sub HiddenSetupSub() Handles CheckHiddenSetupLaunch.Change, CheckHiddenSetupSystem.Change, CheckHiddenSetupUI.Change
+        '设置子页面
+        If Settings.Get(Of Boolean)("UiHiddenSetupLaunch") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupUi") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupSystem") Then
+            '已被全部隐藏
+            CheckHiddenPageSetup.Checked = True
+        Else
+            '未被全部隐藏
+            CheckHiddenPageSetup.Checked = False
+        End If
+    End Sub
+    Private Sub HiddenOtherMain() Handles CheckHiddenPageOther.Change
+        '更多主页面
+        If CheckHiddenPageOther.Checked Then
+            '开启
+            CheckHiddenOtherAbout.Checked = True
+            CheckHiddenOtherHelp.Checked = True
+        Else
+            '关闭
+            If Settings.Get(Of Boolean)("UiHiddenOtherHelp") AndAlso Settings.Get(Of Boolean)("UiHiddenOtherAbout") Then
+                CheckHiddenOtherAbout.Checked = False
+                CheckHiddenOtherHelp.Checked = False
+            End If
+        End If
+    End Sub
+    Private Sub HiddenOtherSub(sender As Object, user As Boolean) Handles CheckHiddenOtherHelp.Change, CheckHiddenOtherAbout.Change
+        '更多子页面（有具体内容的）
+        If Settings.Get(Of Boolean)("UiHiddenOtherHelp") AndAlso Settings.Get(Of Boolean)("UiHiddenOtherAbout") Then
+            '已被全部隐藏
+            CheckHiddenPageOther.Checked = True
+        Else
+            '未被全部隐藏
+            CheckHiddenPageOther.Checked = False
+        End If
+        '修改无具体内容的项
+        If Not user Then Return
+        If Settings.Get(Of Boolean)("UiHiddenOtherHelp") AndAlso Settings.Get(Of Boolean)("UiHiddenOtherAbout") Then
+        End If
+    End Sub
+
+    '警告提示
+    Private Sub HiddenHint(sender As Object, user As Boolean) Handles CheckHiddenFunctionHidden.Change, CheckHiddenPageSetup.Change, CheckHiddenSetupUI.Change
+        If AniControlEnabled = 0 AndAlso sender.Checked Then Hint("按 F12 即可暂时关闭功能隐藏设置。千万别忘了，要不然设置就改不回来了……")
+    End Sub
+
+#End Region
+
+    '滑动条
+    Private Sub SliderLoad()
+        SliderMusicVolume.GetHintText = Function(v) Math.Ceiling(v * 0.1) & "%"
+        SliderLauncherTransparent.GetHintText = Function(v) Math.Round(40 + v * 0.1) & "%"
+        SliderLauncherHue.GetHintText = Function(v) v & "°"
+        SliderLauncherSat.GetHintText = Function(v) v & "%"
+        SliderLauncherDelta.GetHintText =
+        Function(Value As Integer) As String
+            If Value > 90 Then
+                Return "+" & (Value - 90)
+            ElseIf Value = 90 Then
+                Return 0
+            Else
+                Return Value - 90
+            End If
+        End Function
+        SliderLauncherLight.GetHintText =
+        Function(Value As Integer) As String
+            If Value > 20 Then
+                Return "+" & (Value - 20)
+            ElseIf Value = 20 Then
+                Return 0
+            Else
+                Return Value - 20
+            End If
+        End Function
+        SliderBackgroundOpacity.GetHintText = Function(v) Math.Round(v * 0.1) & "%"
+        SliderBackgroundBlur.GetHintText = Function(v) v & " 像素"
+    End Sub
+
+End Class

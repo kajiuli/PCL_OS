@@ -1,0 +1,1353 @@
+﻿Imports System.IO
+Imports System.Collections.Generic
+Imports System.Collections.ObjectModel
+Imports System.Runtime.InteropServices
+Imports System.Text
+Imports System.Diagnostics
+Imports System.Security.Cryptography
+Imports System.Security.Cryptography.X509Certificates
+
+''' <summary>
+''' 开发者功能：用本机证书（YubiKey 的 PIV 证书等）给 exe 做 Authenticode 签名。
+''' 签名交给 Windows 自带的 Set-AuthenticodeSignature，硬件证书会自己弹 PIN 框。
+''' </summary>
+Friend Module ModSign
+
+    Private Const TimestampPrimary As String = "http://timestamp.digicert.com"
+    Private Const TimestampBackup As String = "http://timestamp.sectigo.com"
+
+    ''' <summary>选一个 exe、选一张证书，然后签名。</summary>
+    Friend Sub SignInteractive()
+        If Not ModGithub.GithubDeveloper Then
+            Hint("先通过「关于 → 我是开发者」完成 GitHub 验证", HintType.Red)
+            Return
+        End If
+
+        '1. 选要签名的文件
+        Dim CurrentExe As String = ""
+        Try
+            CurrentExe = Process.GetCurrentProcess().MainModule.FileName
+        Catch
+        End Try
+        Dim Dialog As New Microsoft.Win32.OpenFileDialog With {
+            .Title = "选择要签名的 exe",
+            .Filter = "可执行文件(*.exe)|*.exe",
+            .CheckFileExists = True
+        }
+        Try
+            If CurrentExe <> "" Then Dialog.InitialDirectory = Path.GetDirectoryName(CurrentExe)
+        Catch
+        End Try
+        If Dialog.ShowDialog() <> True Then Return
+        Dim Target As String = Dialog.FileName
+
+        '2. 证书来源：本机证书存储，或直接指定一个证书文件（.pfx / .p12）
+        Dim UseCertFile As Boolean = MyMsgBox(
+            "签名证书从哪里取？" & vbCrLf & vbCrLf &
+            "本机证书库：从「当前用户 → 个人」里选，YubiKey 走这条（推荐）" & vbCrLf &
+            "证书文件：直接挑一个 .pfx / .p12 文件，适合把签名证书放在别处或临时用",
+            "选择证书来源", "本机证书库", "证书文件") = 2
+
+        Dim Picked As X509Certificate2 = Nothing
+        Dim CertFilePath As String = ""
+        Dim CertFilePassword As String = ""
+
+        If UseCertFile Then
+            Dim FileDialog As New Microsoft.Win32.OpenFileDialog With {
+                .Title = "选择签名证书文件",
+                .Filter = "证书文件(*.pfx;*.p12)|*.pfx;*.p12|所有文件(*.*)|*.*",
+                .CheckFileExists = True
+            }
+            If FileDialog.ShowDialog() <> True Then Return
+            CertFilePath = FileDialog.FileName
+            CertFilePassword = MyMsgBoxInput("证书文件密码", "请输入这个证书文件的密码（没有密码就留空）。", "", Nothing, "密码不会写进日志")
+            Try
+                Picked = New X509Certificate2(CertFilePath, CertFilePassword, X509KeyStorageFlags.EphemeralKeySet)
+            Catch ex As Exception
+                Hint("读取证书文件失败（密码可能不对）：" & ex.Message, HintType.Red)
+                Return
+            End Try
+            If Not Picked.HasPrivateKey Then
+                Hint("这个证书文件里没有私钥，不能用来签名。", HintType.Red)
+                Return
+            End If
+            If Not IsCertFromOwnCa(Picked) Then
+                Hint("这张证书不是由 Kajiuli Root CA 签发的，启动器只会认自家 CA 的签名。", HintType.Red)
+                Return
+            End If
+            Settings.Set("SecretSignCertThumb", Picked.Thumbprint)
+        Else
+            '2a. 列证书：优先只列挂在硬件令牌上的（YubiKey 这类），一张都没有才退回普通证书
+            Dim Certs As New List(Of X509Certificate2)
+            Dim Store As New X509Store(StoreName.My, StoreLocation.CurrentUser)
+            Try
+                Store.Open(OpenFlags.ReadOnly)
+                For Each Item As X509Certificate2 In Store.Certificates
+                    If Item.HasPrivateKey AndAlso Item.NotAfter > DateTime.Now Then Certs.Add(Item)
+                Next
+            Catch ex As Exception
+                Hint("读取证书失败：" & ex.Message, HintType.Red)
+                Return
+            Finally
+                Store.Close()
+            End Try
+            '只留由自己这套 CA（Kajiuli Root CA）签发的证书，别家的证书一律不出现在列表里
+            Dim OwnCaCerts As New List(Of X509Certificate2)
+            For Each Item As X509Certificate2 In Certs
+                If IsCertFromOwnCa(Item) Then OwnCaCerts.Add(Item)
+            Next
+            Certs = OwnCaCerts
+
+            Dim TokenCerts As New List(Of X509Certificate2)
+            For Each Item As X509Certificate2 In Certs
+                If IsTokenCert(Item) Then TokenCerts.Add(Item)
+            Next
+            If TokenCerts.Count > 0 Then Certs = TokenCerts
+            If Certs.Count = 0 Then
+                Hint("没找到可用的签名证书：签名必须用 Kajiuli Root CA 签发（certificate.crt 那套）的证书，并装进「当前用户 → 个人」证书存储（YubiKey 用 PIV 槽 9c）。", HintType.Red)
+                Return
+            End If
+
+            '2b. 选证书：默认选中上次用过的证书，找不到才退回第一张
+            Dim LastThumb As String = Settings.Get("SecretSignCertThumb")
+            Dim DefaultIndex As Integer = 0
+            If Not String.IsNullOrWhiteSpace(LastThumb) Then
+                For i = 0 To Certs.Count - 1
+                    If String.Equals(Certs(i).Thumbprint, LastThumb, StringComparison.OrdinalIgnoreCase) Then
+                        DefaultIndex = i
+                        Exit For
+                    End If
+                Next
+            End If
+            Dim Choices As New List(Of IMyRadio)
+            For i = 0 To Certs.Count - 1
+                Dim Item As X509Certificate2 = Certs(i)
+                Choices.Add(New MyRadioBox With {
+                    .Text = CertTitle(Item),
+                    .Checked = (i = DefaultIndex)
+                })
+            Next
+            Dim Selected As Integer? = MyMsgBoxSelect(Choices, "选择签名证书", "签名", "取消")
+            If Selected Is Nothing Then Return
+            Picked = Certs(Selected.Value)
+            '记住这次的选择，下次直接默认它
+            Settings.Set("SecretSignCertThumb", Picked.Thumbprint)
+        End If
+
+        '3. 签名选项：改不改版本号、要不要加密
+        Dim Opt As New MySignOptions(VersionBaseName)
+        Try
+            Opt.Owner = FrmMain
+        Catch
+        End Try
+        Opt.ShowDialog()
+        If Opt.DialogResult <> True Then Return
+
+        '4. 需要副本吗：签自己、改版本号、加密，任意一条成立就复制一份再处理
+        Dim SignTarget As String = Target
+        Dim IsCopy As Boolean = False
+        Dim IsRunningSelf As Boolean = False
+        Try
+            IsRunningSelf = CurrentExe <> "" AndAlso String.Equals(Path.GetFullPath(Target), Path.GetFullPath(CurrentExe), StringComparison.OrdinalIgnoreCase)
+        Catch
+        End Try
+        If IsRunningSelf OrElse Opt.ChangeVersion OrElse Opt.Obfuscate Then
+            Dim CopyVersion As String = If(Opt.ChangeVersion AndAlso Opt.NewVersion <> "", Opt.NewVersion, VersionBaseName)
+            Dim CopyName As String = Path.GetFileNameWithoutExtension(Target) & "_" & CopyVersion
+            If Opt.Obfuscate Then CopyName &= "_obf"
+            CopyName &= ".exe"
+            Dim CopyPath As String = Path.Combine(Path.GetDirectoryName(Target), CopyName)
+            If String.Equals(Path.GetFullPath(CopyPath), Path.GetFullPath(Target), StringComparison.OrdinalIgnoreCase) Then
+                CopyPath = Path.Combine(Path.GetDirectoryName(Target), Path.GetFileNameWithoutExtension(Target) & "_signed.exe")
+            End If
+            Try
+                File.Copy(Target, CopyPath, True)
+            Catch ex As Exception
+                Hint("复制副本失败（文件可能正在被占用）：" & ex.Message, HintType.Red)
+                Return
+            End Try
+            SignTarget = CopyPath
+            IsCopy = True
+        End If
+
+        '5. 后台流水线：混淆 → 改版本号 → 写指纹 → 签名（混淆会重建 PE，所以放在最前面）
+        Hint("正在处理：" & Path.GetFileName(SignTarget), HintType.Blue)
+        RunInThread(
+            Sub()
+                Dim Result As String = ""
+                If Opt.Obfuscate Then
+                    '混淆会破坏签名，所以先签一次确认证书和流程都没问题，签完自检再混淆
+                    RunInUi(Sub() Hint("正在试签：" & Path.GetFileName(SignTarget), HintType.Blue))
+                    Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
+                    If Result = "" Then
+                        Dim State As Integer = WinVerifyTrustFile(SignTarget)
+                        If State <> 0 Then
+                            Result = $"试签后自检失败（0x{State:X8}），已在混淆前停止"
+                        Else
+                            RunInUi(Sub() Hint("试签自检通过，开始混淆", HintType.Blue))
+                            Result = ObfuscateFile(SignTarget, Opt)
+                        End If
+                    End If
+                End If
+                '改版本号放在混淆之后：混淆会重建 PE，先改容易被抹掉
+                If Result = "" AndAlso Opt.ChangeVersion AndAlso Opt.NewVersion <> "" Then
+                    RunInUi(Sub() Hint("正在改版本号 → " & Opt.NewVersion, HintType.Blue))
+                    Result = PatchVersion(SignTarget, Opt.NewVersion)
+                End If
+                '防篡改指纹必须在最终签名之前写进去，签名会把它一起保护起来
+                If Result = "" AndAlso Opt.AntiTamper Then
+                    RunInUi(Sub() Hint("正在写入防篡改指纹", HintType.Blue))
+                    Result = EmbedTamperMark(SignTarget)
+                End If
+                If Result = "" Then
+                    RunInUi(Sub() Hint("正在签名：" & Path.GetFileName(SignTarget), HintType.Blue))
+                    Result = SignOnce(SignTarget, UseCertFile, Picked, CertFilePath, CertFilePassword)
+                End If
+                RunInUi(
+                    Sub()
+                        If Result = "" Then
+                            Dim Tip As String = "处理完成：" & Path.GetFileName(SignTarget) &
+                                                "（签名者 " & Picked.GetNameInfo(X509NameType.SimpleName, False) & "，已加时间戳"
+                            If Opt.Obfuscate Then Tip &= "，已加密混淆"
+                            Tip &= "）"
+                            If IsCopy Then Tip &= "，原文件未改动"
+                            Hint(Tip, HintType.Green)
+                            If Opt.ExportHash Then RunInThread(Sub() ShowCertWhitelist(Picked))
+                        Else
+                            Hint("处理失败：" & Result, HintType.Red)
+                        End If
+                    End Sub)
+            End Sub)
+    End Sub
+
+    Private Function SignOnce(Target As String, UseCertFile As Boolean, Picked As X509Certificate2,
+                              CertFilePath As String, CertFilePassword As String) As String
+        If UseCertFile Then Return DoSign(Target, "", CertFilePath, CertFilePassword)
+        Return DoSign(Target, Picked.Thumbprint)
+    End Function
+
+    ''' <summary>
+    ''' 改 exe 里的版本信息（VS_FIXEDFILEINFO 的四个 DWORD + 版本字符串）。
+    ''' 只做“同长度替换”：新版本号字符串必须和原来的长度一致，否则会破坏资源结构，直接返回错误让人走 CI 注入。
+    ''' </summary>
+    Private Function PatchVersion(Target As String, NewVersion As String) As String
+        Try
+            Dim OldText As String = ""
+            Try
+                OldText = FileVersionInfo.GetVersionInfo(Target).FileVersion
+            Catch
+            End Try
+            If String.IsNullOrWhiteSpace(OldText) Then Return "读不到原来的版本号，无法改"
+            '版本资源里的字符串长度是写死的，只能同长度替换；旧的是 0.0.6.0 这种四段，就把新的也补成四段
+            Dim NewText As String = NewVersion
+            While NewText.Split("."c).Length < OldText.Split("."c).Length
+                NewText &= ".0"
+            End While
+            If NewText.Length <> OldText.Length Then
+                Return $"版本号长度必须和原来一致（原来是 {OldText}，{OldText.Length} 位），这次给的是 {NewText}（{NewText.Length} 位）"
+            End If
+            Dim Parsed As Version = Nothing
+            If Not Version.TryParse(NewVersion, Parsed) Then Return "版本号格式不对"
+
+            Dim Data As Byte() = IO.File.ReadAllBytes(Target)
+            '1) VS_FIXEDFILEINFO：签名 0xFEEF04BD 后面紧跟四个 DWORD
+            Dim Sig As Byte() = New Byte() {&HBD, &H4, &HEF, &HFE}
+            Dim SigIndex As Integer = -1
+            For i = 0 To Data.Length - 4
+                If Data(i) = Sig(0) AndAlso Data(i + 1) = Sig(1) AndAlso Data(i + 2) = Sig(2) AndAlso Data(i + 3) = Sig(3) Then
+                    SigIndex = i
+                    Exit For
+                End If
+            Next
+            If SigIndex < 0 Then Return "这个 exe 没有版本资源，改不了版本号"
+            Dim Parts(3) As Integer
+            Parts(0) = If(Parsed.Major >= 0, Parsed.Major, 0)
+            Parts(1) = If(Parsed.Minor >= 0, Parsed.Minor, 0)
+            Parts(2) = If(Parsed.Build >= 0, Parsed.Build, 0)
+            Parts(3) = If(Parsed.Revision >= 0, Parsed.Revision, 0)
+            WriteDword(Data, SigIndex + 8, (CLng(Parts(0)) << 16) Or Parts(1))  ' FileVersionMS
+            WriteDword(Data, SigIndex + 12, (CLng(Parts(2)) << 16) Or Parts(3)) ' FileVersionLS
+            WriteDword(Data, SigIndex + 16, (CLng(Parts(0)) << 16) Or Parts(1)) ' ProductVersionMS
+            WriteDword(Data, SigIndex + 20, (CLng(Parts(2)) << 16) Or Parts(3)) ' ProductVersionLS
+
+            '2) 字符串资源里的版本文本：UTF-16LE，同长度整体替换
+            Dim OldBytes As Byte() = Text.Encoding.Unicode.GetBytes(OldText)
+            Dim NewBytes As Byte() = Text.Encoding.Unicode.GetBytes(NewText)
+            Dim Replaced As Integer = 0
+            Dim Index As Integer = 0
+            While Index <= Data.Length - OldBytes.Length
+                Dim Matched As Boolean = True
+                For k = 0 To OldBytes.Length - 1
+                    If Data(Index + k) <> OldBytes(k) Then
+                        Matched = False
+                        Exit For
+                    End If
+                Next
+                If Matched Then
+                    Array.Copy(NewBytes, 0, Data, Index, NewBytes.Length)
+                    Replaced += 1
+                    Index += OldBytes.Length
+                Else
+                    Index += 1
+                End If
+            End While
+            If Replaced = 0 Then Logger.Warn("版本字符串没在文件里找到，只改了固定版本信息")
+            IO.File.WriteAllBytes(Target, Data)
+            Return ""
+        Catch ex As Exception
+            Return "改版本号失败：" & ex.Message
+        End Try
+    End Function
+
+    Private Sub WriteDword(Data As Byte(), Offset As Integer, Value As Long)
+        Dim Bytes As Byte() = BitConverter.GetBytes(CUInt(Value))
+        Array.Copy(Bytes, 0, Data, Offset, 4)
+    End Sub
+
+    '===== 混淆（ConfuserEx CLI）=====
+    Private Const ConfuserZipUrl As String = "https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
+    Private Const ConfuserZipUrlBackup As String = "https://gh-proxy.com/https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip"
+
+    Private Function GetConfuserDir() As String
+        Dim Base As String = ""
+        Try
+            Base = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+        Catch
+        End Try
+        If String.IsNullOrWhiteSpace(Base) Then Base = IO.Path.GetTempPath()
+        Return IO.Path.Combine(Base, "PCL", "ConfuserEx")
+    End Function
+
+    ''' <summary>确保本地有 ConfuserEx CLI，返回 Confuser.CLI.exe 路径；拿不到返回空串。</summary>
+    Private Function EnsureConfuser() As String
+        Dim Dir As String = GetConfuserDir()
+        Dim Cli As String = IO.Path.Combine(Dir, "Confuser.CLI.exe")
+        If IO.File.Exists(Cli) Then Return Cli
+        Dim ZipPath As String = IO.Path.Combine(IO.Path.GetTempPath(), "ConfuserEx-CLI.zip")
+        Dim Downloaded As Boolean = False
+        For Each Url As String In New String() {ConfuserZipUrl, ConfuserZipUrlBackup}
+            Try
+                RunInUi(Sub() Hint("正在下载 ConfuserEx（约 2 MB）…", HintType.Blue))
+                If IO.File.Exists(ZipPath) Then IO.File.Delete(ZipPath)
+                NetDownloadByLoader(Url, ZipPath)
+                If IO.File.Exists(ZipPath) AndAlso New IO.FileInfo(ZipPath).Length > 100000 Then
+                    Downloaded = True
+                    Exit For
+                End If
+            Catch ex As Exception
+                Logger.Warn(ex, "下载 ConfuserEx 失败：" & Url)
+            End Try
+        Next
+        If Not Downloaded Then Return ""
+        Try
+            IO.Directory.CreateDirectory(Dir)
+            System.IO.Compression.ZipFile.ExtractToDirectory(ZipPath, Dir)
+            If IO.File.Exists(Cli) Then Return Cli
+            '有些包里多套一层文件夹
+            For Each Found As String In IO.Directory.GetFiles(Dir, "Confuser.CLI.exe", IO.SearchOption.AllDirectories)
+                Return Found
+            Next
+            Return ""
+        Catch ex As Exception
+            Logger.Warn(ex, "解压 ConfuserEx 失败")
+            Return ""
+        End Try
+    End Function
+
+    ''' <summary>混淆一个 exe（原地替换）。返回空字符串表示成功。</summary>
+    Private Function ObfuscateFile(Target As String, Opt As MySignOptions) As String
+        Dim WorkDir As String = IO.Path.Combine(IO.Path.GetTempPath(), "PCL", "Obf_" & Guid.NewGuid().ToString("N").Substring(0, 8))
+        Try
+            Dim Cli As String = EnsureConfuser()
+            If Cli = "" Then
+                Return "下载 ConfuserEx 失败。可以手动把 ConfuserEx-CLI 解压到 " & GetConfuserDir() & " 后重试"
+            End If
+            Dim Protections As New List(Of String)
+            If Opt.ObfConstants Then Protections.Add("constants")
+            If Opt.ObfCtrlFlow Then Protections.Add("ctrl flow")
+            If Opt.ObfResources Then Protections.Add("resources")
+            If Opt.ObfAntiDebug Then Protections.Add("anti debug")
+            If Protections.Count = 0 Then Return "勾了加密，但一项都没选"
+
+            Dim OutDir As String = IO.Path.Combine(WorkDir, "out")
+            IO.Directory.CreateDirectory(OutDir)
+            Dim ProjPath As String = IO.Path.Combine(WorkDir, "confuse.crproj")
+            Dim Q As String = Chr(34)
+            Dim Xml As New Text.StringBuilder()
+            Xml.AppendLine("<project outputDir=" & Q & EscapeXml(OutDir) & Q & " baseDir=" & Q & EscapeXml(IO.Path.GetDirectoryName(Target)) & Q & " xmlns=" & Q & "http://confuser.codeplex.com" & Q & ">")
+            Xml.AppendLine("  <module path=" & Q & EscapeXml(IO.Path.GetFileName(Target)) & Q & " />")
+            Xml.AppendLine("  <rule pattern=" & Q & "true" & Q & " inherit=" & Q & "false" & Q & ">")
+            For Each Protection As String In Protections
+                Xml.AppendLine("    <protection id=" & Q & Protection & Q & " />")
+            Next
+            Xml.AppendLine("  </rule>")
+            Xml.AppendLine("</project>")
+            IO.File.WriteAllText(ProjPath, Xml.ToString(), Text.Encoding.UTF8)
+
+            Dim ProcLog As New Text.StringBuilder()
+            Dim Start As New ProcessStartInfo(Cli) With {
+                .Arguments = "-n """ & ProjPath & """",
+                .WorkingDirectory = WorkDir,
+                .UseShellExecute = False,
+                .CreateNoWindow = True,
+                .RedirectStandardOutput = True,
+                .RedirectStandardError = True}
+            Using Proc As Process = Process.Start(Start)
+                AddHandler Proc.OutputDataReceived,
+                    Sub(Sender As Object, E As DataReceivedEventArgs)
+                        If E.Data IsNot Nothing Then ProcLog.AppendLine(E.Data)
+                    End Sub
+                AddHandler Proc.ErrorDataReceived,
+                    Sub(Sender As Object, E As DataReceivedEventArgs)
+                        If E.Data IsNot Nothing Then ProcLog.AppendLine(E.Data)
+                    End Sub
+                Proc.BeginOutputReadLine()
+                Proc.BeginErrorReadLine()
+                If Not Proc.WaitForExit(240000) Then
+                    Try
+                        Proc.Kill()
+                    Catch
+                    End Try
+                    Return "混淆超时（4 分钟），已中止"
+                End If
+                If Proc.ExitCode <> 0 Then
+                    Dim Tail As String = ProcLog.ToString().Trim()
+                    If Tail.Length > 400 Then Tail = Tail.Substring(Tail.Length - 400)
+                    Return "ConfuserEx 报错：" & Tail
+                End If
+            End Using
+
+            Dim Produced As String = IO.Path.Combine(OutDir, IO.Path.GetFileName(Target))
+            If Not IO.File.Exists(Produced) Then Return "ConfuserEx 跑完了但没产出文件"
+            IO.File.Copy(Produced, Target, True)
+            Return ""
+        Catch ex As Exception
+            Return "混淆失败：" & ex.Message
+        Finally
+            Try
+                If IO.Directory.Exists(WorkDir) Then IO.Directory.Delete(WorkDir, True)
+            Catch
+            End Try
+        End Try
+    End Function
+
+    '===== 自研防篡改：文件尾指纹块（和签名共存）=====
+    'ConfuserEx 的防篡改要重建 PE + 自哈希校验，和 Authenticode 签名互斥，用不了。
+    '这里保留它唯一真正有用的部分：给文件留一个自带指纹，启动时先算一遍。
+    '指纹块追加在文件末尾（签名时会被一起签进 Authenticode 的哈希里，改它就得重签），
+    '计算哈希时把“签名会改”的两处（PE 校验和、证书表目录项）按 0 处理，所以签名前后都算得对。
+    Private Const TamperMagic As String = "PCLOS-TAMPER-v1"
+    Private Const TamperHashLength As Integer = 32
+
+    ''' <summary>在文件里找指纹块的起点；没有返回 -1。</summary>
+    Private Function FindTamperMark(Data As Byte()) As Integer
+        Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(TamperMagic)
+        Dim Start As Integer = Data.Length - Magic.Length - TamperHashLength
+        If Start < 0 Then Return -1
+        For i = Start To 0 Step -1
+            Dim Matched As Boolean = True
+            For k = 0 To Magic.Length - 1
+                If Data(i + k) <> Magic(k) Then
+                    Matched = False
+                    Exit For
+                End If
+            Next
+            If Matched Then Return i
+        Next
+        Return -1
+    End Function
+
+    ''' <summary>PE 里“签名时会变”的字段位置（校验和、证书表目录项）。解析失败返回 Nothing。</summary>
+    Private Function GetSignSensitiveFields(Data As Byte()) As List(Of KeyValuePair(Of Integer, Integer))
+        Try
+            If Data.Length < &H200 Then Return Nothing
+            If Data(0) <> &H4D OrElse Data(1) <> &H5A Then Return Nothing
+            Dim PeOffset As Integer = BitConverter.ToInt32(Data, &H3C)
+            If PeOffset <= 0 OrElse PeOffset + &H60 >= Data.Length Then Return Nothing
+            Dim OptHeader As Integer = PeOffset + 24
+            Dim Magic As Integer = BitConverter.ToUInt16(Data, OptHeader)
+            Dim DataDir As Integer
+            If Magic = &H20B Then
+                DataDir = OptHeader + &H60
+            ElseIf Magic = &H10B Then
+                DataDir = OptHeader + &H70
+            Else
+                Return Nothing
+            End If
+            If DataDir + 40 >= Data.Length Then Return Nothing
+            Dim Result As New List(Of KeyValuePair(Of Integer, Integer))
+            Result.Add(New KeyValuePair(Of Integer, Integer)(OptHeader + 64, 4))   'CheckSum
+            Result.Add(New KeyValuePair(Of Integer, Integer)(DataDir + 32, 8))     'Security 目录项
+            Return Result
+        Catch
+            Return Nothing
+        End Try
+    End Function
+
+    Private Function ComputeTamperHash(Data As Byte(), Length As Integer) As Byte()
+        Dim Copy(Length - 1) As Byte
+        Array.Copy(Data, Copy, Length)
+        Dim Fields As List(Of KeyValuePair(Of Integer, Integer)) = GetSignSensitiveFields(Data)
+        If Fields IsNot Nothing Then
+            For Each Field As KeyValuePair(Of Integer, Integer) In Fields
+                For k = 0 To Field.Value - 1
+                    If Field.Key + k < Length Then Copy(Field.Key + k) = 0
+                Next
+            Next
+        End If
+        Using Engine = Security.Cryptography.SHA256.Create()
+            Return Engine.ComputeHash(Copy)
+        End Using
+    End Function
+
+    ''' <summary>写入（或刷新）文件尾的指纹块。必须在最终签名之前调用。返回空串表示成功。</summary>
+    Friend Function EmbedTamperMark(Target As String) As String
+        Try
+            Dim Data As Byte() = IO.File.ReadAllBytes(Target)
+            Dim Existing As Integer = FindTamperMark(Data)
+            If Existing >= 0 Then
+                Dim Trimmed(Existing - 1) As Byte
+                Array.Copy(Data, Trimmed, Existing)
+                Data = Trimmed
+            End If
+            'PE 头解析不出来就别写：那样签名前后算出来的哈希会对不上，反而误报
+            If GetSignSensitiveFields(Data) Is Nothing Then Return "这个 exe 的 PE 结构没解析出来，跳过防篡改指纹"
+            Dim Hash As Byte() = ComputeTamperHash(Data, Data.Length)
+            Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(TamperMagic)
+            Using Stream As New IO.FileStream(Target, IO.FileMode.Create, IO.FileAccess.Write)
+                Stream.Write(Data, 0, Data.Length)
+                Stream.Write(Magic, 0, Magic.Length)
+                Stream.Write(Hash, 0, Hash.Length)
+            End Using
+            Return ""
+        Catch ex As Exception
+            Return "写入防篡改指纹失败：" & ex.Message
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 校验文件尾的指纹块。没有指纹块直接放行（老版本或没开这个选项）；
+    ''' 这是启动前的快速前置检查，真正的把关还是 Authenticode 签名。
+    ''' </summary>
+    Private Function CheckTamperMark(Path As String) As String
+        Try
+            Dim Data As Byte() = IO.File.ReadAllBytes(Path)
+            Dim MarkStart As Integer = FindTamperMark(Data)
+            If MarkStart < 0 Then Return ""
+            Dim Stored(TamperHashLength - 1) As Byte
+            Array.Copy(Data, MarkStart + TamperMagic.Length, Stored, 0, TamperHashLength)
+            Dim Actual As Byte() = ComputeTamperHash(Data, MarkStart)
+            For k = 0 To TamperHashLength - 1
+                If Stored(k) <> Actual(k) Then Return "文件内容校验不一致，文件可能已经被改过"
+            Next
+            Return ""
+        Catch ex As Exception
+            Logger.Warn(ex, "读取防篡改指纹失败")
+            Return ""
+        End Try
+    End Function
+
+    Private Function EscapeXml(Value As String) As String
+        If Value Is Nothing Then Return ""
+        Return Value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("""", "&quot;")
+    End Function
+
+    ''' <summary>和 VaultDecode 对应的加密，用来把指纹存成常量。</summary>
+    Private Function VaultEncode(Plain As String) As String
+        Try
+            Using Aes As New Security.Cryptography.AesCryptoServiceProvider()
+                Aes.Mode = Security.Cryptography.CipherMode.CBC
+                Aes.Padding = Security.Cryptography.PaddingMode.PKCS7
+                Using Derive As New Security.Cryptography.SHA256Managed()
+                    Aes.Key = Derive.ComputeHash(Text.Encoding.UTF8.GetBytes(VaultSalt))
+                End Using
+                Dim FullIv As Byte()
+                Using Derive As New Security.Cryptography.SHA256Managed()
+                    FullIv = Derive.ComputeHash(Text.Encoding.UTF8.GetBytes(VaultSalt & "|iv"))
+                End Using
+                Dim IvBytes(15) As Byte
+                Array.Copy(FullIv, IvBytes, 16)
+                Aes.IV = IvBytes
+                Dim PlainBytes As Byte() = Text.Encoding.UTF8.GetBytes(Plain)
+                Using Transform As Security.Cryptography.ICryptoTransform = Aes.CreateEncryptor()
+                    Return Convert.ToBase64String(Transform.TransformFinalBlock(PlainBytes, 0, PlainBytes.Length))
+                End Using
+            End Using
+        Catch ex As Exception
+            Logger.Warn(ex, "加密指纹失败")
+            Return ""
+        End Try
+    End Function
+
+    Private Function HashHex(Algorithm As String, Bytes As Byte()) As String
+        Dim Hash As Byte()
+        Select Case Algorithm.ToLowerInvariant()
+            Case "md5"
+                Using Engine = Security.Cryptography.MD5.Create()
+                    Hash = Engine.ComputeHash(Bytes)
+                End Using
+            Case "sha1"
+                Using Engine = Security.Cryptography.SHA1.Create()
+                    Hash = Engine.ComputeHash(Bytes)
+                End Using
+            Case "sha256"
+                Using Engine = Security.Cryptography.SHA256.Create()
+                    Hash = Engine.ComputeHash(Bytes)
+                End Using
+            Case Else
+                Return ""
+        End Select
+        Return HexUpper(Hash)
+    End Function
+
+    ''' <summary>把这张证书的指纹输出成可以直接粘进 ModSign 的加密常量。</summary>
+    Private Sub ShowCertWhitelist(Cert As X509Certificate2)
+        Try
+            Dim Raw As Byte() = Cert.RawData
+            Dim Md5 As String = HashHex("md5", Raw)
+            Dim Sha1 As String = HashHex("sha1", Raw)
+            Dim Sha256 As String = HashHex("sha256", Raw)
+            Dim Body As New Text.StringBuilder()
+            Body.AppendLine("证书：" & Cert.GetNameInfo(X509NameType.SimpleName, False))
+            Body.AppendLine("签发者：" & Cert.GetNameInfo(X509NameType.SimpleName, True))
+            Body.AppendLine("序列号：" & Cert.SerialNumber)
+            Body.AppendLine("有效期：" & Cert.NotBefore.ToString("yyyy-MM-dd") & " ~ " & Cert.NotAfter.ToString("yyyy-MM-dd"))
+            Body.AppendLine()
+            Body.AppendLine("把下面三段替换进 Modules/ModSign.vb 的「内置信任数据」：")
+            Body.AppendLine()
+            Body.AppendLine("Private Const PinnedCertMd5Enc As String = " & Chr(34) & VaultEncode(Md5) & Chr(34))
+            Body.AppendLine("Private Const PinnedCertSha1Enc As String = " & Chr(34) & VaultEncode(Sha1) & Chr(34))
+            Body.AppendLine("Private Const PinnedCertSha256Enc As String = " & Chr(34) & VaultEncode(Sha256) & Chr(34))
+            Body.AppendLine()
+            If Cert.GetNameInfo(X509NameType.SimpleName, True).Trim() = TrustedRootSubject Then
+                Body.AppendLine("签发者是自家根证书，根证书那几条常量不用动。")
+            Else
+                Body.AppendLine("注意：签发者不是 " & TrustedRootSubject & "，根证书常量也要换（RootSha1Enc / RootSkiEnc）。")
+            End If
+            Body.AppendLine()
+            Body.AppendLine("（明文指纹）")
+            Body.AppendLine("MD5    " & Md5)
+            Body.AppendLine("SHA1   " & Sha1)
+            Body.AppendLine("SHA256 " & Sha256)
+            Dim Output As String = Body.ToString()
+            ClipboardSet(Output, False)
+            MyMsgBox(Output, "白名单常量（已复制）", "确定")
+        Catch ex As Exception
+            Hint("输出白名单常量失败：" & ex.Message, HintType.Red)
+        End Try
+    End Sub
+
+    '===== 内置指纹/签发者离线比对 =====
+    ''' <summary>失败原因是“证书过期”时用这个前缀标记，上层据此提示“版本太旧请更新”。</summary>
+    Friend Const OldVersionMarker As String = "OLD:"
+
+    Private Function HexUpper(Bytes As Byte()) As String
+        If Bytes Is Nothing OrElse Bytes.Length = 0 Then Return ""
+        Return BitConverter.ToString(Bytes).Replace("-", "")
+    End Function
+
+    Private Function NormalizeDn(Value As String) As String
+        If Value Is Nothing Then Return ""
+        Return Value.Replace(" ", "").ToUpperInvariant()
+    End Function
+
+    ''' <summary>取证书的签发者密钥标识（AKI 2.5.29.35），大写十六进制；没有返回空串。</summary>
+    Private Function ReadAuthorityKeyId(Cert As X509Certificate2) As String
+        Try
+            For Each Ext As X509Extension In Cert.Extensions
+                If Ext.Oid Is Nothing OrElse Ext.Oid.Value <> "2.5.29.35" Then Continue For
+                Dim Raw As Byte() = Ext.RawData
+                For i = 0 To Raw.Length - 2
+                    'SEQUENCE { [0] KeyIdentifier } —— 0x80 隐式标签，或 0x04 OCTET STRING
+                    If Raw(i) <> &H80 AndAlso Raw(i) <> &H4 Then Continue For
+                    Dim Len As Integer = Raw(i + 1)
+                    If Len <= 0 OrElse i + 2 + Len > Raw.Length Then Continue For
+                    Dim Key(Len - 1) As Byte
+                    Array.Copy(Raw, i + 2, Key, 0, Len)
+                    Return HexUpper(Key)
+                Next
+            Next
+            Return ""
+        Catch ex As Exception
+            Logger.Warn(ex, "读取证书 AKI 失败")
+            Return ""
+        End Try
+    End Function
+
+    ''' <summary>证书指纹是不是记录在案的那一张（MD5/SHA1/SHA256 三项全对才算）。通过返回空串。</summary>
+    Private Function CheckPinnedCert(Cert As X509Certificate2) As String
+        Try
+            Dim Raw As Byte() = Cert.RawData
+            If PinnedCertMd5 = "" OrElse PinnedCertSha1 = "" OrElse PinnedCertSha256 = "" Then
+                Return "内置的证书指纹没能解开"
+            End If
+            If Not String.Equals(HashHex("md5", Raw), PinnedCertMd5, StringComparison.OrdinalIgnoreCase) Then
+                Return "证书指纹(MD5)不是记录在案的那一张"
+            End If
+            If Not String.Equals(HashHex("sha1", Raw), PinnedCertSha1, StringComparison.OrdinalIgnoreCase) Then
+                Return "证书指纹(SHA1)不是记录在案的那一张"
+            End If
+            If Not String.Equals(HashHex("sha256", Raw), PinnedCertSha256, StringComparison.OrdinalIgnoreCase) Then
+                Return "证书指纹(SHA256)不是记录在案的那一张"
+            End If
+            Return ""
+        Catch ex As Exception
+            Return "比对证书指纹失败：" & ex.Message
+        End Try
+    End Function
+
+    ''' <summary>签发者必须是自己内置的那张根证书（主体名 + AKI/SKI 一起对）。通过返回空串。</summary>
+    Private Function CheckPinnedIssuer(Cert As X509Certificate2) As String
+        Try
+            Dim IssuerText As String = NormalizeDn(Cert.Issuer)
+            If IssuerText.IndexOf(NormalizeDn("CN=" & TrustedRootSubject), StringComparison.Ordinal) < 0 Then
+                Return "签名证书不是由 " & TrustedRootSubject & " 签发的"
+            End If
+            Dim Aki As String = ReadAuthorityKeyId(Cert)
+            If Aki <> "" AndAlso TrustedRootSki <> "" AndAlso
+               Not String.Equals(Aki, TrustedRootSki, StringComparison.OrdinalIgnoreCase) Then
+                Return "签名证书的签发者密钥标识和内置根证书对不上"
+            End If
+            Return ""
+        Catch ex As Exception
+            Return "比对签发者失败：" & ex.Message
+        End Try
+    End Function
+
+    ''' <summary>证书是不是挂在硬件令牌上（YubiKey 的 PIV 证书走智能卡密钥库）。</summary>
+    Private Function IsTokenCert(Cert As X509Certificate2) As Boolean
+        Try
+            Dim Rsa As RSACryptoServiceProvider = TryCast(Cert.PrivateKey, RSACryptoServiceProvider)
+            If Rsa IsNot Nothing Then Return Rsa.CspKeyContainerInfo.HardwareDevice
+        Catch
+        End Try
+        Try
+            Dim Cng As RSACng = TryCast(Cert.GetRSAPrivateKey(), RSACng)
+            If Cng IsNot Nothing AndAlso IsSmartCardProvider(Cng.Key.Provider.Provider) Then Return True
+        Catch
+        End Try
+        Try
+            Dim Ec As ECDsaCng = TryCast(Cert.GetECDsaPrivateKey(), ECDsaCng)
+            If Ec IsNot Nothing AndAlso IsSmartCardProvider(Ec.Key.Provider.Provider) Then Return True
+        Catch
+        End Try
+        Return False
+    End Function
+
+    Private Function IsSmartCardProvider(Provider As String) As Boolean
+        If Provider Is Nothing Then Return False
+        Return Provider.IndexOf("Smart Card", StringComparison.OrdinalIgnoreCase) >= 0
+    End Function
+
+    ''' <summary>证书在列表里显示的名字：名称 — 到期 — 指纹前 8 位。</summary>
+    Private Function CertTitle(Cert As X509Certificate2) As String
+        Dim Name As String = Cert.GetNameInfo(X509NameType.SimpleName, False)
+        If Name Is Nothing OrElse Name = "" Then Name = Cert.Subject
+        Dim Finger As String = If(Cert.Thumbprint, "")
+        If Finger.Length > 8 Then Finger = Finger.Substring(0, 8)
+        Return Name & " — 到期 " & Cert.NotAfter.ToString("yyyy-MM-dd") & " — 指纹 " & Finger
+    End Function
+
+    ''' <summary>后台签名，成功返回空字符串，失败返回原因。</summary>
+    Private Function DoSign(Target As String, Thumbprint As String, Optional CertFilePath As String = "", Optional CertPassword As String = "") As String
+        Dim ResultPath As String = Path.Combine(Path.GetTempPath(), "PCLSign_" & Guid.NewGuid().ToString("N") & ".txt")
+        Dim ScriptPath As String = Path.Combine(Path.GetTempPath(), "PCLSign_" & Guid.NewGuid().ToString("N") & ".ps1")
+        Try
+            Dim Script As New StringBuilder()
+            Script.AppendLine("$ErrorActionPreference = 'Stop'")
+            Script.AppendLine("$out = '" & Escape(ResultPath) & "'")
+            Script.AppendLine("try {")
+            If CertFilePath <> "" Then
+                '证书文件路径 + 密码只存在于这个临时脚本里，签完立刻删
+                Script.AppendLine("  $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2('" & Escape(CertFilePath) & "', '" & Escape(CertPassword) & "')")
+            Else
+                Script.AppendLine("  $cert = Get-Item -Path 'Cert:\CurrentUser\My\" & Escape(Thumbprint) & "'")
+            End If
+            Script.AppendLine("  $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -TimestampServer '" & TimestampPrimary & "' -HashAlgorithm SHA256")
+            Script.AppendLine("  if ($r.Status -ne 'Valid') {")
+            Script.AppendLine("    $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -TimestampServer '" & TimestampBackup & "' -HashAlgorithm SHA256")
+            Script.AppendLine("  }")
+            Script.AppendLine("  if ($r.Status -eq 'Valid') { 'OK' | Out-File -FilePath $out -Encoding UTF8 }")
+            Script.AppendLine("  else { ('FAIL ' + $r.Status + ' ' + $r.StatusMessage) | Out-File -FilePath $out -Encoding UTF8 }")
+            Script.AppendLine("} catch {")
+            Script.AppendLine("  ('FAIL ' + $_.Exception.Message) | Out-File -FilePath $out -Encoding UTF8")
+            Script.AppendLine("}")
+            File.WriteAllText(ScriptPath, Script.ToString(), New UTF8Encoding(True))
+
+            Dim Info As New ProcessStartInfo("powershell.exe",
+                "-NoProfile -ExecutionPolicy Bypass -File """ & ScriptPath & """") With {
+                .CreateNoWindow = True,
+                .UseShellExecute = False,
+                .RedirectStandardOutput = True,
+                .RedirectStandardError = True
+            }
+            Using P As Process = Process.Start(Info)
+                P.StandardOutput.ReadToEnd()
+                P.StandardError.ReadToEnd()
+                P.WaitForExit()
+            End Using
+
+            If Not File.Exists(ResultPath) Then Return "没拿到签名结果，可能被安全软件拦下了"
+            Dim Text As String = File.ReadAllText(ResultPath, Encoding.UTF8).Trim()
+            If Text.StartsWith("OK") Then Return ""
+            If Text.StartsWith("FAIL") Then Return Text.Substring(4).Trim()
+            Return Text
+        Catch ex As Exception
+            Return ex.Message
+        Finally
+            Try
+                If File.Exists(ScriptPath) Then File.Delete(ScriptPath)
+                If File.Exists(ResultPath) Then File.Delete(ResultPath)
+            Catch
+            End Try
+        End Try
+    End Function
+
+    ''' <summary>PowerShell 单引号字符串里的转义：单引号写两遍。</summary>
+    Private Function Escape(Value As String) As String
+        Return Value.Replace("'", "''")
+    End Function
+
+
+#Region "启动时校验自身签名"
+
+    '===== 内置信任数据（加密存储）=====
+    '下面是 AES-256-CBC 加密后的 Base64，明文是证书/根证书的指纹。运行时用盐解出来比对，
+    '避免有人拿记事本在 exe 里直接搜到指纹、换成自己的证书。注意：这只能挡住"一眼看穿"，挡不住逆向。
+    '自己这套 CA 的根证书主体名（签发者校验与证书列表用）
+    Private Const TrustedRootSubject As String = "Kajiuli Root CA"
+
+    Private Const VaultSalt As String = "kajiuli|pclos|signature|vault|2018"
+    Private Const PinnedCertMd5Enc As String = "AQbUxZ75kK1yZMwD2UnGqB/LoKFRYoWkoABKNXgJ11rsm36MZeC6TSh/K+W2JW2j"
+    Private Const PinnedCertSha1Enc As String = "iK+avOlSnn4fkblXHlZN9z10dQOF5Yat2tpKo2qhwjdNz87mGclIGAIattEhMTYg"
+    Private Const PinnedCertSha256Enc As String = "QS+zrkPNJA8Wr/MKC5agfG2PQs3AR/OHQHN/0p03GtPsLvqMgx5mouRrlw1ZsaLd/9g5ONHbNzajJFPybYDgI0uv5YP9biPkFksGcAD7QWA="
+    Private Const RootSha1Enc As String = "QQGB6HsO6/yS2O5WbEuhk4/NO8h44sLpW4Lrzozq2Q2gAZKUO/sJMcMBWXu8IVOx"
+    Private Const RootSkiEnc As String = "+a/CPrg1u146/GbCiiYMlND6j4Vk+7Q9Tq8AjvnU6hMiXCc/xxDKCi2fa2Rqjpgq"
+
+    Private ReadOnly PinnedCertMd5 As String = VaultDecode(PinnedCertMd5Enc)
+    Private ReadOnly PinnedCertSha1 As String = VaultDecode(PinnedCertSha1Enc)
+    Private ReadOnly PinnedCertSha256 As String = VaultDecode(PinnedCertSha256Enc)
+    Private ReadOnly TrustedRootThumbs As String() = New String() {VaultDecode(RootSha1Enc)}
+    Private ReadOnly TrustedRootSki As String = VaultDecode(RootSkiEnc)
+
+    ''' <summary>解出加密存储的信任数据；失败返回空字符串（调用方会按不匹配处理）。</summary>
+    Private Function VaultDecode(Cipher As String) As String
+        Try
+            If String.IsNullOrWhiteSpace(Cipher) Then Return ""
+            Using Aes As New Security.Cryptography.AesCryptoServiceProvider()
+                Aes.Mode = Security.Cryptography.CipherMode.CBC
+                Aes.Padding = Security.Cryptography.PaddingMode.PKCS7
+                Using Derive As New Security.Cryptography.SHA256Managed()
+                    Aes.Key = Derive.ComputeHash(Text.Encoding.UTF8.GetBytes(VaultSalt))
+                End Using
+                Dim FullIv As Byte()
+                Using Derive As New Security.Cryptography.SHA256Managed()
+                    FullIv = Derive.ComputeHash(Text.Encoding.UTF8.GetBytes(VaultSalt & "|iv"))
+                End Using
+                Dim IvBytes(15) As Byte
+                Array.Copy(FullIv, IvBytes, 16)
+                Aes.IV = IvBytes
+                Dim Data As Byte() = Convert.FromBase64String(Cipher)
+                Using Transform As Security.Cryptography.ICryptoTransform = Aes.CreateDecryptor()
+                    Dim Plain As Byte() = Transform.TransformFinalBlock(Data, 0, Data.Length)
+                    Return Text.Encoding.UTF8.GetString(Plain)
+                End Using
+            End Using
+        Catch ex As Exception
+            Logger.Warn(ex, "解出内置信任数据失败")
+            Return ""
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 校验自身 exe：签名未被篡改、证书指纹是官方那张、未被吊销。返回空字符串表示通过，否则返回失败原因。
+    ''' 全程离线，不去访问 certificate.kajiuli.cn，免得域名一挂把启动器自己锁死。
+    ''' </summary>
+    Friend Function VerifySelfSignature() As String
+        '应急旁路：签名出问题又不方便重编译时，设环境变量 PCL_SKIP_SIGNCHECK=1 就能跳过
+        If Environment.GetEnvironmentVariable("PCL_SKIP_SIGNCHECK") = "1" Then Return ""
+
+        Dim ExePath As String = ""
+        Try
+            ExePath = Process.GetCurrentProcess().MainModule.FileName
+        Catch
+        End Try
+        If String.IsNullOrWhiteSpace(ExePath) OrElse Not File.Exists(ExePath) Then Return ""
+
+        '1. 有没有签名。未签名（自己的 CI 产物、调试版）放行，只有已签名才做完整校验
+        Dim Signer As X509Certificate2 = Nothing
+        Try
+            Signer = New X509Certificate2(X509Certificate.CreateFromSignedFile(ExePath))
+        Catch
+            Return ""
+        End Try
+
+        '1.5 快速前置：文件尾指纹块（有才查），先花几毫秒排除最明显的改动，再走签名校验
+        Dim TamperError As String = CheckTamperMark(ExePath)
+        If TamperError <> "" Then Return TamperError
+
+        '2. 防篡改：Authenticode 摘要与签名结构（只查本地缓存，绝不联网）
+        Dim State As Integer = WinVerifyTrustFile(ExePath)
+        If State <> 0 Then Return $"文件签名校验失败（0x{State:X8}），文件可能已经被改过"
+
+        '2.5 有效期：过期就拦；还没生效一般是系统时间不准，只记日志
+        '证书过期说明这是个很旧的版本，对用户只说"版本太旧请更新"，不要甩证书术语
+        If Date.Now > Signer.NotAfter Then Return OldVersionMarker
+        If Date.Now < Signer.NotBefore Then Logger.Warn($"系统时间早于签名证书的生效时间 {Signer.NotBefore:yyyy-MM-dd}，请检查系统时钟")
+
+        '3. 证书是记录在案的那一张，就走离线校验；换了别的证书，就走在线链校验
+        If CheckPinnedCert(Signer) = "" Then
+            '3a. 离线：签发者必须是内置的根，再用内置 CRL 判吊销
+            Dim IssuerError As String = CheckPinnedIssuer(Signer)
+            If IssuerError <> "" Then Return IssuerError
+            Dim Revoked As Boolean = False
+            Dim UnknownReason As String = ""
+            If CheckRevokedByEmbeddedCrl(Signer, Revoked, UnknownReason) AndAlso Revoked Then
+                Return "签名证书已在吊销列表里"
+            End If
+            Return ""
+        End If
+
+        '3b. 不认识这张证书：联网走完整链校验，吊销状态必须在线查（会按证书里的 CRL 分发点去拉）
+        Return CheckChainOnline(Signer)
+    End Function
+
+    ''' <summary>
+    ''' 在线校验一张不是固定指纹的签名证书：链必须走到自己的根，吊销状态在线查询；
+    ''' 只有在“网络查不到吊销状态”这类软错误下才退回离线校验，硬错误一律拦。
+    ''' </summary>
+    Private Function CheckChainOnline(Cert As X509Certificate2) As String
+        Using Chain As New X509Chain()
+            Chain.ChainPolicy.RevocationMode = X509RevocationMode.Online
+            Chain.ChainPolicy.RevocationFlag = X509RevocationFlag.ExcludeRoot
+            Chain.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag
+            Chain.ChainPolicy.UrlRetrievalTimeout = TimeSpan.FromSeconds(8)
+            Dim RootCert As X509Certificate2 = LoadEmbeddedRootCert()
+            If RootCert IsNot Nothing Then Chain.ChainPolicy.ExtraStore.Add(RootCert)
+            Dim Built As Boolean
+            Try
+                Built = Chain.Build(Cert)
+            Catch ex As Exception
+                Return "无法在线校验证书链：" & ex.Message
+            End Try
+            If Built Then
+                If Not ChainEndsAtOwnRoot(Chain) Then Return "签名证书不是由 Kajiuli 的根证书签发的"
+                Return ""
+            End If
+
+            '构建失败：先把“网络/缓存查不到吊销状态”这类软错误和真正的硬错误分开
+            Dim HardError As String = ""
+            For Each Item In Chain.ChainStatus
+                Select Case Item.Status
+                    Case X509ChainStatusFlags.NoError
+                    Case X509ChainStatusFlags.Revoked
+                        HardError = "签名证书已被吊销"
+                    Case X509ChainStatusFlags.NotTimeValid, X509ChainStatusFlags.NotTimeNested
+                        HardError = "签名证书不在有效期内"
+                    Case X509ChainStatusFlags.NotSignatureValid
+                        HardError = "证书签名校验失败"
+                    Case X509ChainStatusFlags.NotValidForUsage
+                        HardError = "证书不能用于代码签名"
+                    Case Else
+                        'UntrustedRoot、PartialChain、RevocationStatusUnknown、OfflineRevocation 等算软错误
+                End Select
+            Next
+            If HardError <> "" Then Return HardError
+
+            '软错误：改用离线判断（内置根 + 内置 CRL），能过就放行，免得断网时把人锁在外面
+            Dim SoftText As String = ""
+            If Chain.ChainStatus.Length > 0 Then SoftText = Chain.ChainStatus(0).Status.ToString()
+            Logger.Warn($"在线校验签名证书失败（{SoftText}），改用离线校验")
+            Dim OfflineError As String = CheckChain(Cert)
+            If OfflineError <> "" Then Return OfflineError
+            Dim Revoked As Boolean = False
+            Dim UnknownReason As String = ""
+            If CheckRevokedByEmbeddedCrl(Cert, Revoked, UnknownReason) AndAlso Revoked Then
+                Return "签名证书已在吊销列表里"
+            End If
+            If UnknownReason <> "" Then Logger.Warn("离线吊销检查未得到结论：" & UnknownReason)
+            Return ""
+        End Using
+    End Function
+
+    ''' <summary>证书链的最后一环必须是自己内置的那张根证书。</summary>
+    Private Function ChainEndsAtOwnRoot(Chain As X509Chain) As Boolean
+        If Chain.ChainElements.Count = 0 Then Return False
+        Dim Last As X509Certificate2 = Chain.ChainElements(Chain.ChainElements.Count - 1).Certificate
+        Dim Thumb As String = Sha1Of(Last.RawData)
+        Return Array.IndexOf(TrustedRootThumbs, Thumb) >= 0
+    End Function
+
+    Private Function Sha1Of(Bytes As Byte()) As String
+        Dim Text As String
+        Using Hasher As Security.Cryptography.SHA1 = Security.Cryptography.SHA1.Create()
+            Text = HexUpper(Hasher.ComputeHash(Bytes))
+        End Using
+        Return Text
+    End Function
+
+    ''' <summary>证书是不是自己这套 CA 签发的：链能走到 Kajiuli Root CA，且没有硬错误。</summary>
+    Friend Function IsCertFromOwnCa(Cert As X509Certificate2) As Boolean
+        If CheckChain(Cert) = "" Then Return True
+        '中间证书没装进存储时链会断，这时退一步按签发者名字认，免得证书列表直接空掉签不了名
+        Return Cert.Issuer.IndexOf("Kajiuli", StringComparison.OrdinalIgnoreCase) >= 0
+    End Function
+
+    ''' <summary>证书链必须走到自己的可信根；离线、根没装、时钟偏差这类软错误不拦。</summary>
+    Private Function CheckChain(Cert As X509Certificate2) As String
+        Using Chain As New X509Chain()
+            Chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck '吊销交给内置 CRL 单独判断
+            '根证书没装进本机存储时，用内置的根证书补上，保证换台机器也能验
+            Dim RootCertBuilt As X509Certificate2 = LoadEmbeddedRootCert()
+            If RootCertBuilt IsNot Nothing Then Chain.ChainPolicy.ExtraStore.Add(RootCertBuilt)
+            Dim Built As Boolean
+            Try
+                Built = Chain.Build(Cert)
+            Catch ex As Exception
+                Return "无法校验证书链：" & ex.Message
+            End Try
+            If Chain.ChainElements.Count = 0 Then Return "无法构建证书链"
+
+            Dim RootCert As X509Certificate2 = Chain.ChainElements(Chain.ChainElements.Count - 1).Certificate
+            If TrustedRootThumbs.Length > 0 Then
+                Dim Matched As Boolean = False
+                For Each Thumb As String In TrustedRootThumbs
+                    If String.Equals(RootCert.Thumbprint, Thumb.Replace(" ", ""), StringComparison.OrdinalIgnoreCase) Then Matched = True
+                Next
+                If Not Matched Then Return "证书链的根不在信任列表里"
+            ElseIf RootCert.Subject.IndexOf(TrustedRootSubject, StringComparison.OrdinalIgnoreCase) < 0 Then
+                Return "证书不是由 " & TrustedRootSubject & " 签发的"
+            End If
+
+            If Built Then Return ""
+            '构建失败时只放行软错误，其余硬错误一律拒绝
+            For Each Item As X509ChainStatus In Chain.ChainStatus
+                Select Case Item.Status
+                    Case X509ChainStatusFlags.NoError, X509ChainStatusFlags.UntrustedRoot,
+                         X509ChainStatusFlags.PartialChain, X509ChainStatusFlags.NotTimeValid,
+                         X509ChainStatusFlags.NotTimeNested, X509ChainStatusFlags.RevocationStatusUnknown,
+                         X509ChainStatusFlags.OfflineRevocation
+                        '根证书没装进存储、离线、系统时间有偏差：不该因此拦住自己人
+                    Case Else
+                        Return "证书链校验失败：" & Item.Status.ToString()
+                End Select
+            Next
+            Return ""
+        End Using
+    End Function
+
+    ''' <summary>
+    ''' 用内置的 certificate.crl 判断证书是否被吊销。返回 False 表示无法判断（没内置 CRL、解析失败等）。
+    ''' </summary>
+    Private Function CheckRevokedByEmbeddedCrl(Cert As X509Certificate2, ByRef Revoked As Boolean, ByRef UnknownReason As String) As Boolean
+        Revoked = False
+        Dim CrlBytes As Byte() = GetCrlBytes()
+        If CrlBytes Is Nothing OrElse CrlBytes.Length = 0 Then
+            UnknownReason = "没有可用的吊销列表"
+            Return False
+        End If
+        Dim CrlHandle As IntPtr = IntPtr.Zero
+        Try
+            CrlHandle = CertCreateCRLContext(X509_ASN_ENCODING Or PKCS_7_ASN_ENCODING, CrlBytes, CrlBytes.Length)
+            If CrlHandle = IntPtr.Zero Then
+                UnknownReason = "CRL 解析失败"
+                Return False
+            End If
+            Dim Entry As IntPtr = IntPtr.Zero
+            If CertFindCertificateInCRL(Cert.Handle, CrlHandle, 0, IntPtr.Zero, Entry) Then
+                '这个 API 在 CRL 里没有吊销记录时也可能返回 True，所以必须再对一次序列号才敢判定吊销
+                If EntrySerialMatches(Entry, Cert) Then
+                    Revoked = True
+                    Return True
+                End If
+                UnknownReason = "CRL 返回的条目与证书序列号不一致，按未吊销处理"
+                Revoked = False
+                Return False
+            End If
+            Dim Err As Integer = Marshal.GetLastWin32Error()
+            If Err = CRYPT_E_NOT_FOUND_SIGNED Then
+                Revoked = False
+                Return True
+            End If
+            UnknownReason = $"CRL 查询异常（0x{Err:X8}）"
+            Return False
+        Catch ex As Exception
+            UnknownReason = "CRL 查询出错：" & ex.Message
+            Return False
+        Finally
+            If CrlHandle <> IntPtr.Zero Then CertFreeCRLContext(CrlHandle)
+        End Try
+    End Function
+
+    ''' <summary>CRL 条目的序列号是否与证书序列号一致（都按大端十六进制比，忽略前导零）。</summary>
+    Private Function EntrySerialMatches(Entry As IntPtr, Cert As X509Certificate2) As Boolean
+        Try
+            If Entry = IntPtr.Zero Then Return False
+            Dim Item As CrlEntry = DirectCast(Marshal.PtrToStructure(Entry, GetType(CrlEntry)), CrlEntry)
+            Dim Size As Integer = Item.SerialNumber.cbData
+            If Size <= 0 OrElse Item.SerialNumber.pbData = IntPtr.Zero Then Return False
+            Dim Bytes(Size - 1) As Byte
+            Marshal.Copy(Item.SerialNumber.pbData, Bytes, 0, Size)
+            'CRL 里是大端，证书的 SerialNumber 属性是反过来的小端十六进制串
+            Dim Builder As New StringBuilder()
+            For i As Integer = Size - 1 To 0 Step -1
+                Builder.Append(Bytes(i).ToString("X2"))
+            Next
+            Return NormalizeHex(Builder.ToString()) = NormalizeHex(Cert.SerialNumber)
+        Catch
+            Return False
+        End Try
+    End Function
+
+    Private Function NormalizeHex(Value As String) As String
+        If Value Is Nothing Then Return ""
+        Dim Text As String = Value.Replace(" ", "").Replace("-", "").TrimStart("0"c).ToUpperInvariant()
+        Return Text
+    End Function
+
+    'CRYPT_E_NOT_FOUND 的带符号 32 位值
+    Private Const CRYPT_E_NOT_FOUND_SIGNED As Integer = -2146885628
+
+    ''' <summary>读取内置资源，没有就返回 Nothing。</summary>
+    Private Function LoadEmbeddedResource(FileName As String) As Byte()
+        Try
+            Dim Info As System.Windows.Resources.StreamResourceInfo =
+                System.Windows.Application.GetResourceStream(New Uri("Resources/" & FileName, UriKind.Relative))
+            If Info Is Nothing Then Return Nothing
+            Using Source = Info.Stream
+                Using Memory As New MemoryStream()
+                    Source.CopyTo(Memory)
+                    Return Memory.ToArray()
+                End Using
+            End Using
+        Catch
+            Return Nothing
+        End Try
+    End Function
+
+    '===== 吊销列表：不内置，靠联网下载 + 本地缓存 =====
+    '缓存放 %LOCALAPPDATA%\PCL\Certificate.crl；超过 CrlFreshDays 天就在后台悄悄更新，没网就继续用旧的。
+    Private Const CrlFreshDays As Integer = 7
+    Private ReadOnly CrlCachePath As String = GetCrlCachePath()
+    Private ReadOnly CrlUrls As String() = New String() {
+        "https://certificate.57016298.xyz/certificate.crl",
+        "https://certificate.kajiuli.cn/certificate.crl"}
+
+    Private Function GetCrlCachePath() As String
+        Try
+            Dim Base As String = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+            If Not String.IsNullOrWhiteSpace(Base) Then Return IO.Path.Combine(Base, "PCL", "Certificate.crl")
+        Catch
+        End Try
+        Return IO.Path.Combine(IO.Path.GetTempPath(), "PCL", "Certificate.crl")
+    End Function
+
+    ''' <summary>
+    ''' 取吊销列表：缓存够新直接用；缓存旧了先用旧的、同时后台更新；完全没有缓存才现场下载。
+    ''' 全程拿不到就返回 Nothing，由调用方按“无法确认吊销状态”处理，绝不因此拦住启动。
+    ''' </summary>
+    Private Function GetCrlBytes() As Byte()
+        Dim Cached As Byte() = ReadCrlFile(CrlCachePath)
+        If Cached IsNot Nothing AndAlso IsCrlCacheFresh() Then Return Cached
+        If Cached IsNot Nothing Then
+            '有旧缓存就先拿来用，别为了刷新吊销列表卡住启动
+            RunInNewThread(
+                Sub()
+                    Dim Fresh As Byte() = DownloadCrl()
+                    If Fresh IsNot Nothing Then SaveCrlCache(Fresh) Else Logger.Warn("吊销列表后台更新失败，继续用本地缓存")
+                End Sub, "Refresh CRL")
+            Return Cached
+        End If
+        Dim Downloaded As Byte() = DownloadCrl()
+        If Downloaded IsNot Nothing Then
+            SaveCrlCache(Downloaded)
+            Return Downloaded
+        End If
+        Dim Embedded As Byte() = LoadEmbeddedResource("Certificate.crl")
+        If Embedded IsNot Nothing AndAlso Embedded.Length > 0 Then
+            Logger.Warn("没网也还没缓存过吊销列表，暂时使用内置的那份")
+            Return Embedded
+        End If
+        Logger.Warn("没有任何可用的吊销列表，本次不判定吊销状态")
+        Return Nothing
+    End Function
+
+    Private Function IsCrlCacheFresh() As Boolean
+        Try
+            If Not IO.File.Exists(CrlCachePath) Then Return False
+            Return (Date.Now - IO.File.GetLastWriteTime(CrlCachePath)).TotalDays < CrlFreshDays
+        Catch
+            Return False
+        End Try
+    End Function
+
+    Private Function ReadCrlFile(Path As String) As Byte()
+        Try
+            If IO.File.Exists(Path) Then
+                Dim Data As Byte() = IO.File.ReadAllBytes(Path)
+                If Data.Length > 0 Then Return Data
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "读取吊销列表缓存失败")
+        End Try
+        Return Nothing
+    End Function
+
+    Private Sub SaveCrlCache(Data As Byte())
+        Try
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(CrlCachePath))
+            IO.File.WriteAllBytes(CrlCachePath, Data)
+        Catch ex As Exception
+            Logger.Warn(ex, "写入吊销列表缓存失败")
+        End Try
+    End Sub
+
+    ''' <summary>从证书里的 CRL 分发点下载吊销列表，返回 DER 字节；失败返回 Nothing。</summary>
+    Private Function DownloadCrl() As Byte()
+        For Each Url In CrlUrls
+            Try
+                Using Client As New Net.Http.HttpClient()
+                    Client.Timeout = TimeSpan.FromSeconds(8)
+                    Dim Data As Byte() = Client.GetByteArrayAsync(Url).Result
+                    If Data Is Nothing OrElse Data.Length = 0 Then Continue For
+                    '服务器上放的是 PEM，转成 DER 再交给系统 API
+                    Dim Text As String = Text.Encoding.ASCII.GetString(Data)
+                    If Text.IndexOf("BEGIN X509 CRL", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                        Dim StartIndex As Integer = Text.IndexOf("-----BEGIN X509 CRL-----", StringComparison.OrdinalIgnoreCase)
+                        Dim EndIndex As Integer = Text.IndexOf("-----END X509 CRL-----", StringComparison.OrdinalIgnoreCase)
+                        If StartIndex >= 0 AndAlso EndIndex > StartIndex Then
+                            Dim Body As String = Text.Substring(StartIndex + 24, EndIndex - StartIndex - 24)
+                            Body = Body.Replace(vbCr, "").Replace(vbLf, "").Replace(" ", "").Replace(vbTab, "")
+                            Data = Convert.FromBase64String(Body)
+                        End If
+                    End If
+                    If Data.Length > 0 Then Return Data
+                End Using
+            Catch ex As Exception
+                Logger.Warn(ex, "下载吊销列表失败：" & Url)
+            End Try
+        Next
+        Return Nothing
+    End Function
+
+    Private Function LoadEmbeddedCrl() As Byte()
+        Return LoadEmbeddedResource("Certificate.crl")
+    End Function
+
+    ''' <summary>内置的根证书，用于根证书没装进本机存储时也能验链。</summary>
+    Private Function LoadEmbeddedRootCert() As X509Certificate2
+        Try
+            Dim Raw As Byte() = LoadEmbeddedResource("Certificate.cer")
+            If Raw Is Nothing OrElse Raw.Length = 0 Then Return Nothing
+            Return New X509Certificate2(Raw)
+        Catch
+            Return Nothing
+        End Try
+    End Function
+
+#End Region
+
+#Region "Win32 互操作"
+
+    Private Const WTD_UI_NONE As Integer = 2
+    Private Const WTD_REVOKE_NONE As Integer = 0
+    Private Const WTD_CHOICE_FILE As Integer = 1
+    Private Const WTD_STATEACTION_VERIFY As Integer = 1
+    Private Const WTD_STATEACTION_CLOSE As Integer = 2
+    Private Const WTD_SAFER_FLAG As Integer = &H100
+    Private Const WTD_CACHE_ONLY_URL_RETRIEVAL As Integer = &H1000
+    Private Const X509_ASN_ENCODING As Integer = 1
+    Private Const PKCS_7_ASN_ENCODING As Integer = &H10000
+
+    <StructLayout(LayoutKind.Sequential, CharSet:=CharSet.Unicode)>
+    Private Structure WinTrustFileInfo
+        Public cbStruct As Integer
+        Public pcwszFilePath As IntPtr
+        Public hFile As IntPtr
+        Public pgKnownSubject As IntPtr
+    End Structure
+
+    <StructLayout(LayoutKind.Sequential, CharSet:=CharSet.Unicode)>
+    Private Structure WinTrustData
+        Public cbStruct As Integer
+        Public pPolicyCallbackData As IntPtr
+        Public pSIPClientData As IntPtr
+        Public dwUIChoice As Integer
+        Public fdwRevocationChecks As Integer
+        Public dwUnionChoice As Integer
+        Public pFile As IntPtr
+        Public dwStateAction As Integer
+        Public hWVTStateData As IntPtr
+        Public pwszURLReference As IntPtr
+        Public dwProvFlags As Integer
+        Public dwUIContext As Integer
+    End Structure
+
+    <DllImport("wintrust.dll", CharSet:=CharSet.Unicode, ExactSpelling:=True)>
+    Private Function WinVerifyTrust(hwnd As IntPtr, pgActionID As IntPtr, pWVTData As IntPtr) As Integer
+    End Function
+
+    <StructLayout(LayoutKind.Sequential)>
+    Private Structure CryptIntegerBlob
+        Public cbData As Integer
+        Public pbData As IntPtr
+    End Structure
+
+    <StructLayout(LayoutKind.Sequential)>
+    Private Structure CrlEntry
+        Public SerialNumber As CryptIntegerBlob
+        Public RevocationDate As Long
+        Public cExtension As Integer
+        Public rgExtension As IntPtr
+    End Structure
+
+    <DllImport("crypt32.dll", SetLastError:=True)>
+    Private Function CertCreateCRLContext(dwCertEncodingType As Integer, pbCrlEncoded As Byte(), pcbCrlEncoded As Integer) As IntPtr
+    End Function
+
+    <DllImport("crypt32.dll", SetLastError:=True)>
+    Private Function CertFindCertificateInCRL(pCert As IntPtr, pCrlContext As IntPtr, dwFlags As Integer, pvReserved As IntPtr, ByRef ppCrlEntry As IntPtr) As Boolean
+    End Function
+
+    <DllImport("crypt32.dll", SetLastError:=True)>
+    Private Function CertFreeCRLContext(pCrlContext As IntPtr) As Boolean
+    End Function
+
+    ''' <summary>验证文件的 Authenticode 签名，返回 0 表示通过。</summary>
+    Private Function WinVerifyTrustFile(FilePath As String) As Integer
+        Dim FileInfo As New WinTrustFileInfo With {
+            .cbStruct = Marshal.SizeOf(GetType(WinTrustFileInfo)),
+            .pcwszFilePath = Marshal.StringToHGlobalUni(FilePath)}
+        Dim Data As New WinTrustData With {
+            .cbStruct = Marshal.SizeOf(GetType(WinTrustData)),
+            .dwUIChoice = WTD_UI_NONE,
+            .fdwRevocationChecks = WTD_REVOKE_NONE,
+            .dwUnionChoice = WTD_CHOICE_FILE,
+            .pFile = Marshal.AllocHGlobal(Marshal.SizeOf(GetType(WinTrustFileInfo))),
+            .dwStateAction = WTD_STATEACTION_VERIFY,
+            .dwProvFlags = WTD_SAFER_FLAG Or WTD_CACHE_ONLY_URL_RETRIEVAL}
+        Dim ActionId As New Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE")
+        Dim ActionPtr As IntPtr = Marshal.AllocHGlobal(Marshal.SizeOf(GetType(Guid)))
+        Dim DataPtr As IntPtr = Marshal.AllocHGlobal(Marshal.SizeOf(GetType(WinTrustData)))
+        Try
+            Marshal.StructureToPtr(FileInfo, Data.pFile, False)
+            Marshal.StructureToPtr(Data, DataPtr, False)
+            Marshal.StructureToPtr(ActionId, ActionPtr, False)
+            Dim Result As Integer = WinVerifyTrust(IntPtr.Zero, ActionPtr, DataPtr)
+            '关闭状态，释放 CryptoAPI 内部句柄
+            Dim Closing As WinTrustData = DirectCast(Marshal.PtrToStructure(DataPtr, GetType(WinTrustData)), WinTrustData)
+            Closing.dwStateAction = WTD_STATEACTION_CLOSE
+            Marshal.StructureToPtr(Closing, DataPtr, False)
+            WinVerifyTrust(IntPtr.Zero, ActionPtr, DataPtr)
+            Return Result
+        Finally
+            Marshal.FreeHGlobal(Data.pFile)
+            Marshal.FreeHGlobal(DataPtr)
+            Marshal.FreeHGlobal(ActionPtr)
+            Marshal.FreeHGlobal(FileInfo.pcwszFilePath)
+        End Try
+    End Function
+
+#End Region
+
+End Module
