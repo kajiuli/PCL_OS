@@ -3,7 +3,7 @@ name: PCL-OS-build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, theme-kajiuli]
 
 jobs:
   build:
