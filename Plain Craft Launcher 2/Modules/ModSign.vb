@@ -1115,14 +1115,16 @@ Friend Module ModSign
                 End Sub, "Refresh CRL")
             Return Cached
         End If
-        Dim Downloaded As Byte() = DownloadCrl()
-        If Downloaded IsNot Nothing Then
-            SaveCrlCache(Downloaded)
-            Return Downloaded
-        End If
+        '完全没有缓存时，绝不在启动路径上同步等下载：两个镜像各 8 秒，最坏会把启动卡住 16 秒
+        '先丢到后台去拉，本次判定用内置的那份，拿不到就干脆不判
+        RunInNewThread(
+            Sub()
+                Dim Fresh As Byte() = DownloadCrl()
+                If Fresh IsNot Nothing Then SaveCrlCache(Fresh) Else Logger.Warn("首次下载吊销列表失败，下次启动再试")
+            End Sub, "Init CRL")
         Dim Embedded As Byte() = LoadEmbeddedResource("Certificate.crl")
         If Embedded IsNot Nothing AndAlso Embedded.Length > 0 Then
-            Logger.Warn("没网也还没缓存过吊销列表，暂时使用内置的那份")
+            Logger.Warn("还没有吊销列表缓存，本次先用内置的那份，后台已在更新")
             Return Embedded
         End If
         Logger.Warn("没有任何可用的吊销列表，本次不判定吊销状态")
