@@ -311,6 +311,7 @@ Public Class FormMain
     End Sub
     Private Sub FormMain_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         ApplicationStartTick = GetTimeMs()
+        RefreshDeveloperMenu()
         Handle = New WindowInteropHelper(Me).Handle
         RunInNewThread(AddressOf CheckIotaLauncherUpdate, "Iota Launcher Update")
         '读取设置
@@ -1197,6 +1198,7 @@ Public Class FormMain
         ''' 关于与鸣谢。
         ''' </summary>
         About = 12
+        Developer = 13
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。
@@ -1385,7 +1387,11 @@ Public Class FormMain
     ''' <summary>
     ''' 通过点击导航栏改变页面。
     ''' </summary>
-    Private Sub BtnTitleSelect_Click(sender As MyRadioButton, raiseByMouse As Boolean) Handles BtnTitleSelect0.Check, BtnTitleSelect1.Check, BtnTitleSelect3.Check, BtnTitleSelect4.Check, BtnTitleHelp.Check, BtnTitleAbout.Check
+    Public Sub RefreshDeveloperMenu()
+        BtnTitleDev.Visibility = If(ModGithub.GithubDeveloper, Visibility.Visible, Visibility.Collapsed)
+    End Sub
+
+    Private Sub BtnTitleSelect_Click(sender As MyRadioButton, raiseByMouse As Boolean) Handles BtnTitleSelect0.Check, BtnTitleSelect1.Check, BtnTitleSelect3.Check, BtnTitleSelect4.Check, BtnTitleHelp.Check, BtnTitleAbout.Check, BtnTitleDev.Check
         If IsChangingPage Then Return
         PageChangeActual(Val(sender.Tag))
     End Sub
@@ -1478,6 +1484,9 @@ Public Class FormMain
                 Case PageType.About '关于与鸣谢
                     If FrmOtherAbout Is Nothing Then FrmOtherAbout = New PageOtherAbout
                     PageChangeAnim(New MyPageLeft, FrmOtherAbout)
+                Case PageType.Developer '开发者工具
+                    If FrmDeveloper Is Nothing Then FrmDeveloper = New PageDeveloper
+                    PageChangeAnim(New MyPageLeft, FrmDeveloper)
                 Case PageType.InstanceSelect '版本选择
                     If FrmSelectLeft Is Nothing Then FrmSelectLeft = New PageSelectLeft
                     If FrmSelectRight Is Nothing Then FrmSelectRight = New PageSelectRight

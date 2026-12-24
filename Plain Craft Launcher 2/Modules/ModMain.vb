@@ -408,6 +408,7 @@ EndHint:
     Public FrmOtherLeft As PageOtherLeft
     Public FrmOtherHelp As PageOtherHelp
     Public FrmOtherAbout As PageOtherAbout
+    Public FrmDeveloper As PageDeveloper
     Public FrmOtherTest As PageOtherTest
 
     '登录页面声明

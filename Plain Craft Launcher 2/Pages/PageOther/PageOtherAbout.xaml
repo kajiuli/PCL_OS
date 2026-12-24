@@ -33,16 +33,11 @@
                     </Image>
                 </Grid>
             </local:MyCard>
-            <local:MyCard Margin="0,0,0,15" x:Name="CardDeveloper" Visibility="Collapsed" Title="开发者工具">
-                <StackPanel Orientation="Horizontal" Margin="21,40,21,16">
+            <local:MyCard Margin="0,0,0,15" x:Name="CardDeveloper" Visibility="Collapsed" Title="开发者">
+                <StackPanel Margin="21,40,21,16">
+                    <local:MyListItem IsHitTestVisible="False" Title="通过 GitHub 验证 PCL_OS 仓库的推送权限后，左侧菜单会出现「开发者」" Margin="-5,0,0,10" />
                     <local:MyButton x:Name="BtnDeveloperVerify" Text="我是开发者" Height="34" Width="130"
-                                    ToolTip="用 GitHub 账号验证对 PCL_OS 仓库的推送权限，通过后才会出现下面的工具" />
-                    <local:MyButton x:Name="BtnDeveloperDevPlan" Text="模拟档位" Height="34" Width="110" Margin="0,0,10,0"
-                                    ToolTip="选一个赞助档位来模拟，只解锁这个档位对应的主题" />
-                    <local:MyButton x:Name="BtnDeveloperSign" Text="签名启动器" Height="34" Width="110"
-                                    ToolTip="用本机的代码签名证书（YubiKey 等）给一个 exe 签名" />
-                    <local:MyButton x:Name="BtnDeveloperExportSkin" Text="导出当前皮肤" Height="34" Width="130" Margin="10,0,0,0"
-                                    ToolTip="把 3D 控件当前读到的皮肤原图存到桌面，方便排查贴图问题" />
+                                    ToolTip="用 GitHub 账号验证对 PCL_OS 仓库的推送权限" />
                 </StackPanel>
             </local:MyCard>
             <local:MyCard Margin="0,0,0,15" Title="特别鸣谢">

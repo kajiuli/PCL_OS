@@ -5,13 +5,8 @@
 
         '重复加载部分
         PanBack.ScrollToHome()
-        '开发者工具：卡片常驻，未验证只给验证按钮，验证后给工具按钮
-        Dim IsDev As Boolean = ModGithub.GithubDeveloper
-        CardDeveloper.Visibility = Visibility.Visible
-        BtnDeveloperVerify.Visibility = If(IsDev, Visibility.Collapsed, Visibility.Visible)
-        BtnDeveloperDevPlan.Visibility = If(IsDev, Visibility.Visible, Visibility.Collapsed)
-        BtnDeveloperSign.Visibility = If(IsDev, Visibility.Visible, Visibility.Collapsed)
-        BtnDeveloperExportSkin.Visibility = If(IsDev, Visibility.Visible, Visibility.Collapsed)
+        '开发者：验证通过后左侧出现「开发者」菜单，这张卡就不必再显示
+        CardDeveloper.Visibility = If(ModGithub.GithubDeveloper, Visibility.Collapsed, Visibility.Visible)
 
         '非重复加载部分
         If IsLoaded Then Return
@@ -28,32 +23,16 @@
 
     End Sub
 
-    '开发者：模拟赞助档位
-    Private Sub BtnDeveloperDevPlan_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnDeveloperDevPlan.Click
-        ModAfdian.DevPlanInteractive()
-    End Sub
-
-    '开发者：用本机证书给 exe 签名
-    Private Sub BtnDeveloperSign_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnDeveloperSign.Click
-        ModSign.SignInteractive()
-    End Sub
-
     '开发者：走 GitHub Device Flow 验证身份
     Private Sub BtnDeveloperVerify_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnDeveloperVerify.Click
         RunInThread(
             Sub()
                 GithubStartDeviceAuth()
-                RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.Other, FormMain.PageSubType.OtherAbout))
+                RunInUi(Sub()
+                            FrmMain.RefreshDeveloperMenu()
+                            FrmMain.PageChange(FormMain.PageType.Other, FormMain.PageSubType.OtherAbout)
+                        End Sub)
             End Sub)
-    End Sub
-
-    '开发者：导出当前 3D 控件读到的皮肤原图
-    Private Sub BtnDeveloperExportSkin_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnDeveloperExportSkin.Click
-        If FrmLaunchRight Is Nothing Then
-            Hint("启动页还没加载", HintType.Red)
-            Return
-        End If
-        FrmLaunchRight.Skin3D.ExportSkin()
     End Sub
 
     '赞助者条目：昵称与头像地址

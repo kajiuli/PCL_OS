@@ -75,29 +75,35 @@ Friend Module ModSign
         If Selected Is Nothing Then Return
         Dim Picked As X509Certificate2 = Certs(Selected.Value)
 
-        '4. 正在运行的启动器自己改不了：先复制成带版本号的副本，弹窗口等它退出后再签副本
+        '4. 正在运行的启动器自己改不了：复制成带版本号的副本，直接签副本（不用等它退出）
+        Dim SignTarget As String = Target
+        Dim IsCopy As Boolean = False
         If CurrentExe <> "" AndAlso String.Equals(Path.GetFullPath(Target), Path.GetFullPath(CurrentExe), StringComparison.OrdinalIgnoreCase) Then
             Dim CopyName As String = Path.GetFileNameWithoutExtension(Target) & "_" & VersionBaseName & ".exe"
             Dim CopyPath As String = Path.Combine(Path.GetDirectoryName(Target), CopyName)
             If String.Equals(Path.GetFullPath(CopyPath), Path.GetFullPath(Target), StringComparison.OrdinalIgnoreCase) Then
                 CopyPath = Path.Combine(Path.GetDirectoryName(Target), Path.GetFileNameWithoutExtension(Target) & "_" & VersionBaseName & "_signed.exe")
             End If
-            If LaunchHelper(Target, CopyPath, Picked.Thumbprint) Then
-                Hint("已弹出签名窗口：关掉启动器后会自动生成「" & Path.GetFileName(CopyPath) & "」并签名，结果在窗口里显示。", HintType.Blue)
-            Else
-                Hint("签名窗口启动失败", HintType.Red)
-            End If
-            Return
+            Try
+                File.Copy(Target, CopyPath, True)
+            Catch ex As Exception
+                Hint("复制副本失败：" & ex.Message, HintType.Red)
+                Return
+            End Try
+            SignTarget = CopyPath
+            IsCopy = True
         End If
 
-        '5. 普通文件：后台直接签
-        Hint("正在签名：" & Path.GetFileName(Target), HintType.Blue)
+        '5. 后台签名
+        Hint("正在签名：" & Path.GetFileName(SignTarget), HintType.Blue)
         RunInThread(
             Sub()
-                Dim Result As String = DoSign(Target, Picked.Thumbprint)
+                Dim Result As String = DoSign(SignTarget, Picked.Thumbprint)
                 RunInUi(Sub()
                             If Result = "" Then
-                                Hint("签名完成：" & Path.GetFileName(Target) & "（签名者 " & Picked.GetNameInfo(X509NameType.SimpleName, False) & "，已加时间戳）", HintType.Green)
+                                Dim Tip As String = "签名完成：" & Path.GetFileName(SignTarget) & "（签名者 " & Picked.GetNameInfo(X509NameType.SimpleName, False) & "，已加时间戳）"
+                                If IsCopy Then Tip &= "，原启动器未改动"
+                                Hint(Tip, HintType.Green)
                             Else
                                 Hint("签名失败：" & Result, HintType.Red)
                             End If
@@ -137,50 +143,6 @@ Friend Module ModSign
         Dim Finger As String = If(Cert.Thumbprint, "")
         If Finger.Length > 8 Then Finger = Finger.Substring(0, 8)
         Return Name & " — 到期 " & Cert.NotAfter.ToString("yyyy-MM-dd") & " — 指纹 " & Finger
-    End Function
-
-    ''' <summary>
-    ''' 弹一个独立窗口：等当前进程退出后在窗口里签名，绕开「改不了正在运行的 exe」。
-    ''' </summary>
-    Private Function LaunchHelper(Source As String, Target As String, Thumbprint As String) As Boolean
-        Try
-            Dim ScriptPath As String = Path.Combine(Path.GetTempPath(), "PCLSignWait_" & Guid.NewGuid().ToString("N") & ".ps1")
-            Dim SelfPid As Integer = Process.GetCurrentProcess().Id
-            Dim Script As New StringBuilder()
-            Script.AppendLine("$ErrorActionPreference = 'Stop'")
-            Script.AppendLine("$Host.UI.RawUI.WindowTitle = 'PCL OS 签名工具'")
-            Script.AppendLine("Write-Host ''")
-            Script.AppendLine("Write-Host 'PCL OS 签名工具' -ForegroundColor Cyan")
-            Script.AppendLine("Write-Host ('源文件：' + '" & Escape(Source) & "')")
-            Script.AppendLine("Write-Host ('签名输出：' + '" & Escape(Target) & "')")
-            Script.AppendLine("Write-Host '正在等待启动器退出……关掉启动器后本窗口会自动继续' -ForegroundColor Yellow")
-            Script.AppendLine("try { Wait-Process -Id " & SelfPid & " -Timeout 1800 -ErrorAction SilentlyContinue } catch { }")
-            Script.AppendLine("Write-Host '复制带版本号的副本……' -ForegroundColor Yellow")
-            Script.AppendLine("try { Copy-Item -LiteralPath '" & Escape(Source) & "' -Destination '" & Escape(Target) & "' -Force } catch { Write-Host ('复制失败：' + $_.Exception.Message) -ForegroundColor Red }")
-            Script.AppendLine("Write-Host '开始签名……' -ForegroundColor Yellow")
-            Script.AppendLine("try {")
-            Script.AppendLine("  $cert = Get-Item -Path 'Cert:\CurrentUser\My\" & Escape(Thumbprint) & "'")
-            Script.AppendLine("  $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -TimestampServer '" & TimestampPrimary & "' -HashAlgorithm SHA256")
-            Script.AppendLine("  if ($r.Status -ne 'Valid') {")
-            Script.AppendLine("    Write-Host '主时间戳服务器失败，换备用……' -ForegroundColor Yellow")
-            Script.AppendLine("    $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -TimestampServer '" & TimestampBackup & "' -HashAlgorithm SHA256")
-            Script.AppendLine("  }")
-            Script.AppendLine("  if ($r.Status -eq 'Valid') { Write-Host '签名完成，已加时间戳。' -ForegroundColor Green }")
-            Script.AppendLine("  else { Write-Host ('签名失败：' + $r.Status + ' ' + $r.StatusMessage) -ForegroundColor Red }")
-            Script.AppendLine("} catch { Write-Host ('签名失败：' + $_.Exception.Message) -ForegroundColor Red }")
-            Script.AppendLine("Write-Host ''")
-            Script.AppendLine("Read-Host '按回车关闭窗口'")
-            File.WriteAllText(ScriptPath, Script.ToString(), New UTF8Encoding(True))
-            Dim Info As New ProcessStartInfo("powershell.exe",
-                "-NoProfile -ExecutionPolicy Bypass -File """ & ScriptPath & """") With {
-                .UseShellExecute = True,
-                .WindowStyle = ProcessWindowStyle.Normal
-            }
-            Process.Start(Info)
-            Return True
-        Catch
-            Return False
-        End Try
     End Function
 
     ''' <summary>后台签名，成功返回空字符串，失败返回原因。</summary>
