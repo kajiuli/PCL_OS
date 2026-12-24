@@ -350,6 +350,9 @@
     <Compile Include="Controls\MySkin3D.xaml.vb">
       <DependentUpon>MySkin3D.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\MyDownloadWindow.xaml.vb">
+      <DependentUpon>MyDownloadWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Pages\PageLaunch\PageLoginNide.xaml.vb">
       <DependentUpon>PageLoginNide.xaml</DependentUpon>
     </Compile>
@@ -610,6 +613,10 @@
     <Page Include="Pages\PageLaunch\MySkin.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Controls\MyDownloadWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
     </Page>
     <Page Include="Controls\MySkin3D.xaml">
       <SubType>Designer</SubType>

@@ -14,7 +14,8 @@ Imports Newtonsoft.Json.Linq
 ''' </summary>
 Public Module ModIotaSync
 
-    Public Const IotaLauncherVersion As String = "0.0.6"
+    '跟随启动器自身版本号，避免常量写死导致更新判断失效
+    Public ReadOnly IotaLauncherVersion As String = ModBase.VersionBaseName
     Private ReadOnly ConfigPath As String = Paths.Base & "PCL\IotaSync.json"
     Private ReadOnly HistoryPath As String = Paths.Base & "PCL\IotaSyncHistory.json"
     Private ReadOnly ConfigLock As New Object
@@ -366,16 +367,105 @@ Public Module ModIotaSync
                     best = item
                 End If
             Next
-            If best Is Nothing OrElse bestVersion <= New Version(IotaLauncherVersion) Then Return
+            If best Is Nothing OrElse bestVersion Is Nothing Then Return
+            If bestVersion <= New Version(IotaLauncherVersion) Then Return
             Dim notes = best("body")?.ToString()
             If notes IsNot Nothing AndAlso notes.Length > 300 Then notes = notes.Substring(0, 300) & "…"
-            If MyMsgBox($"发现 PCL OS 正式版 {bestVersion}。" & vbCrLf & notes, "启动器更新", "前往 GitHub 下载", "稍后") = 1 Then
+
+            '挑出发布里的 exe 附件，能直链下载就不必让人去发布页自己点
+            Dim asset = PickLauncherAsset(best)
+            If asset Is Nothing Then
+                If MyMsgBox($"发现 PCL OS 正式版 {bestVersion}。" & vbCrLf & notes,
+                            "启动器更新", "前往 GitHub 下载", "稍后") = 1 Then
+                    OpenWebsite(If(best("html_url")?.ToString(), "https://github.com/kajiuli/pcl_os/releases"))
+                End If
+                Return
+            End If
+
+            Dim assetName = If(asset("name")?.ToString(), "Plain Craft Launcher OS.exe")
+            Dim assetSize As Long = 0
+            If asset("size") IsNot Nothing Then Long.TryParse(asset("size").ToString(), assetSize)
+            Dim sizeText = If(assetSize > 0, "（" & FormatIotaSize(assetSize) & "）", "")
+            If MyMsgBox($"发现 PCL OS 正式版 {bestVersion}。" & vbCrLf & notes & vbCrLf & vbCrLf &
+                        "是否现在下载？下载完会放在下载文件夹里，关掉当前启动器再打开新文件即可。" & vbCrLf &
+                        assetName & sizeText,
+                        "启动器更新", "立即下载", "稍后") <> 1 Then Return
+
+            Dim url = asset("browser_download_url")?.ToString()
+            If String.IsNullOrWhiteSpace(url) Then
                 OpenWebsite(If(best("html_url")?.ToString(), "https://github.com/kajiuli/pcl_os/releases"))
+                Return
+            End If
+
+            '窗口必须在 UI 线程创建
+            Dim win = RunInUiWait(Of MyDownloadWindow)(Function()
+                                      Dim dialog As New MyDownloadWindow(url, assetName, assetSize)
+                                      dialog.ShowDialog()
+                                      Return dialog
+                                  End Function)
+            If win Is Nothing Then Return
+            If win.SavedFilePath <> "" Then
+                If MyMsgBox("已下载到：" & vbCrLf & win.SavedFilePath & vbCrLf & vbCrLf &
+                            "关闭当前启动器后，打开这个新文件就是新版本了。",
+                            "下载完成", "打开所在文件夹", "好的") = 1 Then
+                    Try
+                        Process.Start("explorer.exe", "/select,""" & win.SavedFilePath & """")
+                    Catch ex As Exception
+                        Logger.Warn(ex, "打开下载文件夹失败")
+                    End Try
+                End If
+            ElseIf Not win.Canceled AndAlso win.LastError <> "" Then
+                If MyMsgBox("下载没有完成：" & vbCrLf & win.LastError & vbCrLf & vbCrLf & "要不要改为前往 GitHub 手动下载？",
+                            "下载失败", "前往 GitHub", "算了", IsWarn:=True) = 1 Then
+                    OpenWebsite(If(best("html_url")?.ToString(), "https://github.com/kajiuli/pcl_os/releases"))
+                End If
             End If
         Catch ex As Exception
             Logger.Warn(ex, "检查 GitHub 上的 PCL OS 更新失败")
         End Try
     End Sub
+
+    ''' <summary>从 Release 附件里挑出启动器 exe，优先名字带 Plain Craft Launcher 的。</summary>
+    Private Function PickLauncherAsset(release As JObject) As JObject
+        Dim assets = TryCast(release("assets"), JArray)
+        If assets Is Nothing Then Return Nothing
+        Dim fallback As JObject = Nothing
+        For Each item In assets.OfType(Of JObject)()
+            Dim name = If(item("name")?.ToString(), "")
+            If Not name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) Then Continue For
+            If String.IsNullOrWhiteSpace(item("browser_download_url")?.ToString()) Then Continue For
+            If name.IndexOf("Plain Craft Launcher", StringComparison.OrdinalIgnoreCase) >= 0 Then Return item
+            If fallback Is Nothing Then fallback = item
+        Next
+        Return fallback
+    End Function
+
+    ''' <summary>启动器更新包放哪：优先下载文件夹，其次桌面，再不行放临时目录。</summary>
+    Public Function GetUpdateDownloadFolder() As String
+        Try
+            Dim downloads = IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")
+            If IO.Directory.Exists(downloads) Then Return downloads
+        Catch ex As Exception
+            Logger.Warn(ex, "读取下载文件夹失败")
+        End Try
+        Try
+            Dim desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+            If Not String.IsNullOrWhiteSpace(desktop) AndAlso IO.Directory.Exists(desktop) Then Return desktop
+        Catch ex As Exception
+            Logger.Warn(ex, "读取桌面路径失败")
+        End Try
+        Return PathTemp
+    End Function
+
+    ''' <summary>把 Release 附件名清洗成安全的本地文件名。</summary>
+    Public Function SafeUpdateFileName(name As String) As String
+        Dim result = If(String.IsNullOrWhiteSpace(name), "Plain Craft Launcher OS.exe", name.Trim())
+        For Each bad In IO.Path.GetInvalidFileNameChars()
+            result = result.Replace(bad, "_"c)
+        Next
+        If Not result.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) Then result &= ".exe"
+        Return result
+    End Function
 
 #End Region
 
