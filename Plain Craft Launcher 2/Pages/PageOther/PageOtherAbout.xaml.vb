@@ -5,8 +5,6 @@
 
         '重复加载部分
         PanBack.ScrollToHome()
-        '开发者：验证通过后左侧出现「开发者」菜单，这张卡就不必再显示
-        CardDeveloper.Visibility = If(ModGithub.GithubDeveloper, Visibility.Collapsed, Visibility.Visible)
 
         '非重复加载部分
         If IsLoaded Then Return
@@ -23,8 +21,24 @@
 
     End Sub
 
+    '隐藏入口：连续点 5 次「Plain Craft Launcher (PCL) OS」这一行，才去做开发者验证
+    Private DevClickCount As Integer = 0
+    Private DevClickTime As Date = Date.MinValue
+
+    Private Sub BarDevTrigger_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs) Handles BarDevTrigger.MouseLeftButtonUp
+        If ModGithub.GithubDeveloper Then Return
+        '间隔超过 1.2 秒就当作重新开始数
+        If (Date.Now - DevClickTime).TotalMilliseconds > 1200 Then DevClickCount = 0
+        DevClickTime = Date.Now
+        DevClickCount += 1
+        If DevClickCount < 5 Then Return
+        DevClickCount = 0
+        VerifyDeveloper()
+    End Sub
+
     '开发者：走 GitHub Device Flow 验证身份
-    Private Sub BtnDeveloperVerify_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnDeveloperVerify.Click
+    Private Sub VerifyDeveloper()
+        Hint("正在打开 GitHub 验证……", HintType.Blue)
         RunInThread(
             Sub()
                 GithubStartDeviceAuth()

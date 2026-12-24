@@ -2,6 +2,15 @@ name: PCL-OS-build
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（如 0.0.7；留空则用代码里的默认值）'
+        required: false
+        default: ''
+      obfuscate:
+        description: '是否用 ConfuserEx 混淆（只加密字符串常量，WPF 保守配置）'
+        type: boolean
+        default: false
   push:
     branches: [main, theme-kajiuli]
 
@@ -45,6 +54,10 @@ jobs:
           (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "")', 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "${{ secrets.CLIENT_ID }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
           (gc "Plain Craft Launcher 2\Modules\ModSecret.vb") -replace 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")', 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "${{ secrets.CURSEFORGE_API_KEY }}")' | Out-File "Plain Craft Launcher 2\Modules\ModSecret.vb"
           (gc "Plain Craft Launcher 2\Modules\Base\ModBase.vb") -replace 'Public Const CommitHash As String = ""', 'Public Const CommitHash As String = "${{ github.sha }}"' | Out-File "Plain Craft Launcher 2\Modules\Base\ModBase.vb"
+          if ("${{ inputs.version }}" -ne "") {
+            (gc "Plain Craft Launcher 2\My Project\AssemblyInfo.vb") -replace '<Assembly: AssemblyVersion\(".*"\)>', '<Assembly: AssemblyVersion("${{ inputs.version }}")>' -replace '<Assembly: AssemblyFileVersion\(".*"\)>', '<Assembly: AssemblyFileVersion("${{ inputs.version }}")>' | Out-File "Plain Craft Launcher 2\My Project\AssemblyInfo.vb" -Encoding utf8
+            Write-Host "版本号已注入：${{ inputs.version }}"
+          }
 
       - name: Restore NuGet Packages
         run: dotnet restore PCLCS\PCLCS.csproj
@@ -67,9 +80,25 @@ jobs:
           }
           exit 1
 
+      - name: Obfuscate
+        if: steps.build.outcome == 'success' && inputs.obfuscate
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip" -OutFile confuser.zip
+          Expand-Archive confuser.zip -DestinationPath confuser -Force
+          $proj = @"
+          <project outputDir="${{ github.workspace }}\obf" baseDir="${{ github.workspace }}\Plain Craft Launcher 2\obj\Release" xmlns="http://confuser.codeplex.com">
+            <rule pattern="true" preset="none" inherit="false">
+              <protection id="constants" />
+            </rule>
+            <module path="Plain Craft Launcher OS.exe" />
+          </project>
+          "@
+          $proj | Out-File confuser.crproj -Encoding utf8
+          .\confuser\Confuser.CLI.exe -n confuser.crproj
+
       - name: Upload Build Artifact
         if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: PCL-OS ${{ env.describe }}
-          path: Plain Craft Launcher 2\obj\Release\Plain Craft Launcher OS.exe
+          path: ${{ inputs.obfuscate && 'obf\Plain Craft Launcher OS.exe' || 'Plain Craft Launcher 2\obj\Release\Plain Craft Launcher OS.exe' }}

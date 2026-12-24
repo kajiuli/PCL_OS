@@ -6,7 +6,18 @@ Public Module ModBase
 #Region "声明"
 
     '下列版本信息由更新器自动修改
-    Public Const VersionBaseName As String = "0.0.6" '显示用版本名
+    '显示用版本名：以自身 exe 的文件版本属性为唯一真源（构建时由 Workflow 按 -p:Version / 手工输入注入），
+    '这样「关于」页、User-Agent、更新检查、签名副本名都会自动跟着版本号走，不用改代码
+    Public ReadOnly VersionBaseName As String = GetSelfVersionName()
+    Private Function GetSelfVersionName() As String
+        Try
+            Dim Raw As String = Diagnostics.FileVersionInfo.GetVersionInfo(Reflection.Assembly.GetExecutingAssembly().Location).FileVersion
+            Dim Parsed As Version = Nothing
+            If Not String.IsNullOrWhiteSpace(Raw) AndAlso Version.TryParse(Raw.Trim(), Parsed) Then Return Raw.Trim()
+        Catch
+        End Try
+        Return "0.0.6"
+    End Function
     Public Const CommitHash As String = "" 'Commit Hash，由 GitHub Workflow 自动替换
     Public Const BuildTag As String = "" '构建用途标记："" = 正式发布，test = 测试包，debug = 自用调试包（由 Workflow 替换）
 #If RELEASE Then

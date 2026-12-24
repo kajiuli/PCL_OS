@@ -1,4 +1,4 @@
-Imports System.Reflection
+﻿Imports System.Reflection
 Imports System.Resources
 Imports System.Runtime.InteropServices
 
@@ -51,6 +51,6 @@ Imports System.Runtime.InteropServices
 ' 可以指定所有值，也可以使用以下所示的 "*" 预置版本号和修订号
 ' 方法是按如下所示使用“*”
 
-<Assembly: AssemblyVersion("2.13.0.1")>
-<Assembly: AssemblyFileVersion("2.13.0.1")>
+<Assembly: AssemblyVersion("0.0.6")>
+<Assembly: AssemblyFileVersion("0.0.6")>
 <Assembly: NeutralResourcesLanguage("")>

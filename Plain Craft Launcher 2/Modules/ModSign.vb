@@ -1,5 +1,6 @@
 ﻿Imports System.IO
 Imports System.Collections.Generic
+Imports System.Collections.ObjectModel
 Imports System.Text
 Imports System.Diagnostics
 Imports System.Security.Cryptography
@@ -79,10 +80,17 @@ Friend Module ModSign
         Dim SignTarget As String = Target
         Dim IsCopy As Boolean = False
         If CurrentExe <> "" AndAlso String.Equals(Path.GetFullPath(Target), Path.GetFullPath(CurrentExe), StringComparison.OrdinalIgnoreCase) Then
-            Dim CopyName As String = Path.GetFileNameWithoutExtension(Target) & "_" & VersionBaseName & ".exe"
+            '副本名里的版本号可以自己填，默认跟当前启动器一致
+            Dim InputVersion As String = MyMsgBoxInput("签名副本版本",
+                "副本文件名用哪个版本号？只影响文件名，默认与当前启动器一致。",
+                VersionBaseName,
+                New Collection(Of Validate) From {New ValidateRegex("^\d+(\.\d+){0,3}(-[0-9A-Za-z\.]+)?$", "版本号只能由数字和点组成，例如 0.0.6 或 1.2.0")})
+            If String.IsNullOrWhiteSpace(InputVersion) Then Return
+            Dim CopyVersion As String = InputVersion.Trim()
+            Dim CopyName As String = Path.GetFileNameWithoutExtension(Target) & "_" & CopyVersion & ".exe"
             Dim CopyPath As String = Path.Combine(Path.GetDirectoryName(Target), CopyName)
             If String.Equals(Path.GetFullPath(CopyPath), Path.GetFullPath(Target), StringComparison.OrdinalIgnoreCase) Then
-                CopyPath = Path.Combine(Path.GetDirectoryName(Target), Path.GetFileNameWithoutExtension(Target) & "_" & VersionBaseName & "_signed.exe")
+                CopyPath = Path.Combine(Path.GetDirectoryName(Target), Path.GetFileNameWithoutExtension(Target) & "_" & CopyVersion & "_signed.exe")
             End If
             Try
                 File.Copy(Target, CopyPath, True)
