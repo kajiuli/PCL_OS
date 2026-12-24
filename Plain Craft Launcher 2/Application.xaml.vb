@@ -246,7 +246,8 @@ RetryCacheCheck:
         Try
             Dim ErrorText As String = ModSign.VerifySelfSignature()
             If ErrorText = "" Then Return
-            Logger.Error("启动器签名校验未通过：" & ErrorText)
+            '用 Warn 而不是 Error，避免弹出带「是否反馈此问题」的错误报告框
+            Logger.Warn("启动器签名校验未通过：" & ErrorText)
             System.Windows.MessageBox.Show("启动器文件校验未通过，为安全起见已停止启动。" & vbCrLf & vbCrLf & ErrorText,
                                            "PCL OS", MessageBoxButton.OK, MessageBoxImage.Error)
             Environment.Exit(1)

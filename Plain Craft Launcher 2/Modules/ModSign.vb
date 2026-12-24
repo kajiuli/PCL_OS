@@ -346,8 +346,14 @@ Friend Module ModSign
             End If
             Dim Entry As IntPtr = IntPtr.Zero
             If CertFindCertificateInCRL(Cert.Handle, CrlHandle, 0, IntPtr.Zero, Entry) Then
-                Revoked = True
-                Return True
+                '这个 API 在 CRL 里没有吊销记录时也可能返回 True，所以必须再对一次序列号才敢判定吊销
+                If EntrySerialMatches(Entry, Cert) Then
+                    Revoked = True
+                    Return True
+                End If
+                UnknownReason = "CRL 返回的条目与证书序列号不一致，按未吊销处理"
+                Revoked = False
+                Return False
             End If
             Dim Err As Integer = Marshal.GetLastWin32Error()
             If Err = CRYPT_E_NOT_FOUND_SIGNED Then
@@ -362,6 +368,32 @@ Friend Module ModSign
         Finally
             If CrlHandle <> IntPtr.Zero Then CertFreeCRLContext(CrlHandle)
         End Try
+    End Function
+
+    ''' <summary>CRL 条目的序列号是否与证书序列号一致（都按大端十六进制比，忽略前导零）。</summary>
+    Private Function EntrySerialMatches(Entry As IntPtr, Cert As X509Certificate2) As Boolean
+        Try
+            If Entry = IntPtr.Zero Then Return False
+            Dim Item As CrlEntry = DirectCast(Marshal.PtrToStructure(Entry, GetType(CrlEntry)), CrlEntry)
+            Dim Size As Integer = Item.SerialNumber.cbData
+            If Size <= 0 OrElse Item.SerialNumber.pbData = IntPtr.Zero Then Return False
+            Dim Bytes(Size - 1) As Byte
+            Marshal.Copy(Item.SerialNumber.pbData, Bytes, 0, Size)
+            'CRL 里是大端，证书的 SerialNumber 属性是反过来的小端十六进制串
+            Dim Builder As New StringBuilder()
+            For i As Integer = Size - 1 To 0 Step -1
+                Builder.Append(Bytes(i).ToString("X2"))
+            Next
+            Return NormalizeHex(Builder.ToString()) = NormalizeHex(Cert.SerialNumber)
+        Catch
+            Return False
+        End Try
+    End Function
+
+    Private Function NormalizeHex(Value As String) As String
+        If Value Is Nothing Then Return ""
+        Dim Text As String = Value.Replace(" ", "").Replace("-", "").TrimStart("0"c).ToUpperInvariant()
+        Return Text
     End Function
 
     'CRYPT_E_NOT_FOUND 的带符号 32 位值
@@ -440,6 +472,20 @@ Friend Module ModSign
     <DllImport("wintrust.dll", CharSet:=CharSet.Unicode, ExactSpelling:=True)>
     Private Function WinVerifyTrust(hwnd As IntPtr, pgActionID As IntPtr, pWVTData As IntPtr) As Integer
     End Function
+
+    <StructLayout(LayoutKind.Sequential)>
+    Private Structure CryptIntegerBlob
+        Public cbData As Integer
+        Public pbData As IntPtr
+    End Structure
+
+    <StructLayout(LayoutKind.Sequential)>
+    Private Structure CrlEntry
+        Public SerialNumber As CryptIntegerBlob
+        Public RevocationDate As Long
+        Public cExtension As Integer
+        Public rgExtension As IntPtr
+    End Structure
 
     <DllImport("crypt32.dll", SetLastError:=True)>
     Private Function CertCreateCRLContext(dwCertEncodingType As Integer, pbCrlEncoded As Byte(), pcbCrlEncoded As Integer) As IntPtr
