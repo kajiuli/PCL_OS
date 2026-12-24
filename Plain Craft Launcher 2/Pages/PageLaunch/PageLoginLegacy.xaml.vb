@@ -1,10 +1,11 @@
-Imports System.Windows.Forms
+﻿Imports System.Windows.Forms
 
 Public Class PageLoginLegacy
 
     Public Sub New()
         InitializeComponent()
         Skin.Loader = PageLaunchLeft.SkinLegacy
+        Skin3D.Loader = PageLaunchLeft.SkinLegacy
     End Sub
     Private Sub PageLoginLegacy_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         Skin.Loader.Start()

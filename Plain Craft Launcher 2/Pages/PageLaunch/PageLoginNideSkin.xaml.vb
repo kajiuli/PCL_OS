@@ -1,8 +1,9 @@
-Public Class PageLoginNideSkin
+﻿Public Class PageLoginNideSkin
 
     Public Sub New()
         InitializeComponent()
         Skin.Loader = PageLaunchLeft.SkinNide
+        Skin3D.Loader = PageLaunchLeft.SkinNide
     End Sub
     Private Sub PageLoginLegacy_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         Skin.Loader.Start()
