@@ -96,15 +96,9 @@ Friend Module ModSign
         Settings.Set("SecretSignCertThumb", Picked.Thumbprint)
 
         '3. 签名选项：改不改版本号、要不要加密
-        '上一步的选证书用的是自定义弹层（PushFrame 假模态），遮罩没撤干净会让接下来的窗口收不到点击
+        '弹层自己会退场并移除，这里只保证主窗口处于可用状态（不要强拆子元素，那会打断它的退场动画）
         Try
-            If FrmMain IsNot Nothing Then
-                If FrmMain.PanMsg IsNot Nothing Then
-                    FrmMain.PanMsg.Children.Clear()
-                    FrmMain.PanMsg.Visibility = System.Windows.Visibility.Collapsed
-                End If
-                FrmMain.IsEnabled = True
-            End If
+            If FrmMain IsNot Nothing Then FrmMain.IsEnabled = True
         Catch
         End Try
         Dim Opt As New MySignOptions(VersionBaseName)

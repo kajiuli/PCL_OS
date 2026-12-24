@@ -26,11 +26,19 @@ Public Class MyMsgSelect
                 Dim Selection As IMyRadio = Content
                 PanSelection.Children.Add(Selection)
                 AddHandler Selection.Check, AddressOf OnChecked
-                If TypeOf Selection Is MyListItem Then
+                Dim IsList As Boolean = TypeOf Selection Is MyListItem
+                If IsList Then
                     CType(Selection, MyListItem).Type = MyListItem.CheckType.RadioBox
                     CType(Selection, MyListItem).MinHeight = 24
                 Else
                     CType(Selection, MyRadioBox).MinHeight = 24
+                End If
+                '已经处于选中态的项（调用方预选的默认项）：它的 Check 事件在挂接之前就发生过了，
+                '这里补一次，否则按钮会因为错过事件而一直是灰的
+                Dim Pre As Boolean = If(IsList, CType(Selection, MyListItem).Checked, CType(Selection, MyRadioBox).Checked)
+                If Pre Then
+                    SelectedIndex = PanSelection.Children.Count - 1
+                    Btn1.IsEnabled = True
                 End If
             Next
 
@@ -62,7 +70,8 @@ Public Class MyMsgSelect
     Private Sub Close()
         '结束线程阻塞
         MyConverter.WaitFrame.Continue = False
-        Interop.ComponentDispatcher.PopModal()
+        'PopModal 由 MyMsgBoxSelect 的 Finally 统一负责；这里再弹一次会让模态计数变成负数，
+        '之后 ShowDialog 出来的窗口会显示正常但收不到任何点击
         '动画
         AniStart({
             AaCode(

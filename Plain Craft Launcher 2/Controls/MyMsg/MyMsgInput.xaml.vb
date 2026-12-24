@@ -55,7 +55,7 @@ Public Class MyMsgInput
     Private Sub Close()
         '结束线程阻塞
         MyConverter.WaitFrame.Continue = False
-        Interop.ComponentDispatcher.PopModal()
+        '模态计数统一由 MyMsgBox 的 Finally 弹回，此处不能再弹
         '动画
         AniStart({
             AaCode(
