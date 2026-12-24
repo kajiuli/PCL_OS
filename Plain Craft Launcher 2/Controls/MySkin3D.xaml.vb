@@ -1,4 +1,4 @@
-Imports System.Windows.Media.Media3D
+﻿Imports System.Windows.Media.Media3D
 
 ''' <summary>
 ''' 以 3D 方式渲染玩家皮肤，并播放走路的摆臂摆腿动画。
@@ -67,14 +67,12 @@ Public Class MySkin3D
     ''' <summary>
     ''' 皮肤加载器。加载完成后自动建模。
     ''' </summary>
-    Public WriteOnly Property Loader As LoaderTask(Of (String, String), String)
-        Set(value)
-            If value Is Nothing Then Return
-            _Loader = value
-            AddHandler _Loader.OnStateChangedThread, AddressOf LoaderStateChanged
-            If _Loader.State = LoadState.Finished Then RunInUi(Sub() LoadSkin())
-        End Set
-    End Property
+    Public Sub SetLoader(Source As LoaderTask(Of (String, String), String))
+        If Source Is Nothing Then Return
+        _Loader = Source
+        AddHandler _Loader.OnStateChangedThread, AddressOf LoaderStateChanged
+        If _Loader.State = LoadState.Finished Then RunInUi(Sub() LoadSkin())
+    End Sub
 
     Private Sub LoaderStateChanged(Target As LoaderBase, NewState As LoadState, OldState As LoadState)
         If NewState = LoadState.Finished Then RunInUi(Sub() LoadSkin())
@@ -260,13 +258,13 @@ Public Class MySkin3D
             LastTick = 0
             Return
         End If
-        Dim Now As Integer = Environment.TickCount
+        Dim Tick As Integer = Environment.TickCount
         If LastTick = 0 Then
-            LastTick = Now
+            LastTick = Tick
             Return
         End If
-        Dim Delta As Double = (Now - LastTick) / 1000.0
-        LastTick = Now
+        Dim Delta As Double = (Tick - LastTick) / 1000.0
+        LastTick = Tick
         If Delta <= 0 OrElse Delta > 0.5 Then Return
         '一个完整步幅约 0.8 秒
         Phase += Delta * Math.PI * 2 / 0.8

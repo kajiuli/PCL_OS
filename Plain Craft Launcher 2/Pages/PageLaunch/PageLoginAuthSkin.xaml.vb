@@ -3,7 +3,7 @@
     Public Sub New()
         InitializeComponent()
         Skin.Loader = PageLaunchLeft.SkinAuth
-        Skin3D.Loader = PageLaunchLeft.SkinAuth
+        Skin3D.SetLoader(PageLaunchLeft.SkinAuth)
     End Sub
     Private Sub PageLoginLegacy_Loaded() Handles Me.Loaded
         Skin.Loader.Start()
