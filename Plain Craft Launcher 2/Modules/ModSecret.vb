@@ -138,6 +138,38 @@ Friend Module ModSecret
         }
     End Function
 
+    ''' <summary>从 #RRGGBB 取色相（0~360）。</summary>
+    Private Function HueOfHex(Hex As String) As Double
+        Dim R As Integer = Convert.ToInt32(Hex.Substring(1, 2), 16)
+        Dim G As Integer = Convert.ToInt32(Hex.Substring(3, 2), 16)
+        Dim B As Integer = Convert.ToInt32(Hex.Substring(5, 2), 16)
+        Dim MaxV As Integer = Math.Max(R, Math.Max(G, B))
+        Dim MinV As Integer = Math.Min(R, Math.Min(G, B))
+        Dim D As Integer = MaxV - MinV
+        If D = 0 Then Return 0
+        Dim H As Double
+        If MaxV = R Then
+            H = 60 * (((G - B) / D) Mod 6)
+        ElseIf MaxV = G Then
+            H = 60 * ((B - R) / D + 2)
+        Else
+            H = 60 * ((R - G) / D + 4)
+        End If
+        If H < 0 Then H += 360
+        Return H
+    End Function
+
+    ''' <summary>从 #RRGGBB 取饱和度（0~1）。</summary>
+    Private Function SatOfHex(Hex As String) As Double
+        Dim R As Integer = Convert.ToInt32(Hex.Substring(1, 2), 16)
+        Dim G As Integer = Convert.ToInt32(Hex.Substring(3, 2), 16)
+        Dim B As Integer = Convert.ToInt32(Hex.Substring(5, 2), 16)
+        Dim MaxV As Integer = Math.Max(R, Math.Max(G, B))
+        Dim MinV As Integer = Math.Min(R, Math.Min(G, B))
+        If MaxV = 0 Then Return 0
+        Return (MaxV - MinV) / MaxV
+    End Function
+
     ''' <summary>HSV 转 #RRGGBB。</summary>
     Private Function HsvToHex(H As Double, S As Double, V As Double) As String
         Dim C As Double = V * S
@@ -162,7 +194,7 @@ Friend Module ModSecret
     End Function
 
     Private Function HexByte(Value As Double) As String
-        Return ClampToByte(Value * 255).ToString("X2")
+        Return MyColor.ClampToByte(Value * 255).ToString("X2")
     End Function
 
     Public Sub ThemeRefresh(Optional NewTheme As Integer = -1, Optional Force As Boolean = False)
@@ -178,9 +210,9 @@ Friend Module ModSecret
             Dim Palette As String()
             Dim Neutral As String()
             If ThemeIsDark Then
-                Dim Main As Color = CType(New MyColor(Light(2)), Color)
-                Dim Hue As Double = Main.GetHue()
-                Dim Sat As Double = Main.GetSaturation()
+                '色相与饱和度直接从亮色板的主色 hex 上取：System.Windows.Media.Color 没有 GetHue/GetSaturation
+                Dim Hue As Double = HueOfHex(Light(2))
+                Dim Sat As Double = SatOfHex(Light(2))
                 Palette = BuildDarkPalette(Hue, Sat)
                 Neutral = BuildDarkNeutral(Hue, Sat)
             Else
