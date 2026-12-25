@@ -40,9 +40,9 @@
     Private Sub VerifyDeveloper()
         Dim Choice As Integer = MyMsgBox(
             "选一种方式验证开发者身份。" & vbCrLf &
-            "YubiKey 5C NFC：只用本机的钥匙，不联网，插上后按提示输入 PIN 就行。" & vbCrLf &
+            "YubiKey：只用本机的钥匙，不联网，插上后按提示输入 PIN 就行。" & vbCrLf &
             "GitHub 账号：走网页授权，需要浏览器和网络。",
-            "开发者验证", "YubiKey 5C NFC", "GitHub 账号")
+            "开发者验证", "YubiKey", "GitHub 账号")
         If Choice = 1 Then
             VerifyDeveloperByKey()
         ElseIf Choice = 2 Then
@@ -59,7 +59,7 @@
             If ErrorText <> "" Then Hint(ErrorText, HintType.Red)
             Return
         End If
-        Hint("请插入 YubiKey 5C NFC，并在系统弹框里输入 PIN……", HintType.Blue)
+        Hint("请插入 YubiKey，并在系统弹框里输入 PIN……", HintType.Blue)
         RunInThread(
             Sub()
                 Dim Result As String = ModSign.VerifyDeveloperKey(Cert)

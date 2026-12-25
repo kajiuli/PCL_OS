@@ -10,7 +10,7 @@ Public Class PageDeveloper
         End If
         '身份来源按实际验证方式显示：钥匙验证的显示 YubiKey，GitHub 验证的显示 GitHub
         ItemDeveloperIdentity.Title = If(ModGithub.YubikeyDeveloper,
-                                         "当前身份：YubiKey 5C NFC",
+                                         "当前身份：YubiKey",
                                          "当前身份：GitHub 开发者验证")
         FrmMain.RefreshDeveloperMenu()
     End Sub
