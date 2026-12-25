@@ -18,6 +18,8 @@ Public Class MySignOptions
     Public Sub New(Optional defaultVersion As String = "")
         InitializeComponent()
         TxtVersion.Text = defaultVersion
+        '默认值：加密和三项子保护一起打开，第一次用的人打开就是这套
+        ChkObfuscate.Checked = True
         ChkConstants.Checked = True
         ChkCtrlFlow.Checked = True
         ChkResources.Checked = True
@@ -43,6 +45,15 @@ Public Class MySignOptions
             End Sub
 
         LoadSavedOptions()
+        '程序设的勾选不会触发 Change 事件（那时控件还没 Loaded），这里手动把联动状态同步一次，
+        '否则会出现「勾着加密、下面几项却是灰的，点不动」的假象
+        SyncOptionState()
+    End Sub
+
+    '按当前的勾选状态同步「子项是否可用」
+    Private Sub SyncOptionState()
+        TxtVersion.IsEnabled = ChkVersion.Checked
+        PanObf.IsEnabled = ChkObfuscate.Checked
     End Sub
 
     '记住上次勾了什么，下次打开直接沿用，省得每次重选

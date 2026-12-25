@@ -797,7 +797,8 @@ Friend Module ModSign
             Script.AppendLine("try {")
             Script.AppendLine("  $cert = Get-Item -Path 'Cert:\CurrentUser\My\" & Escape(Thumbprint) & "'")
             Script.AppendLine("  $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -TimestampServer '" & TimestampPrimary & "' -HashAlgorithm SHA256")
-            Script.AppendLine("  if ($r.Status -ne 'Valid' -and $r.StatusMessage -match 'timestamp|Timestamp|时间戳|timeout|超时|0x80096005|0x800B0101') {")
+            '时间戳服务器连不上/被重置（0x80072EFF、0x80072EE2 等）也算可重试：换备用服务器再来一次
+            Script.AppendLine("  if ($r.Status -ne 'Valid' -and $r.StatusMessage -match 'timestamp|Timestamp|时间戳|timeout|超时|0x80096005|0x800B0101|0x80072') {")
             Script.AppendLine("    $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -TimestampServer '" & TimestampBackup & "' -HashAlgorithm SHA256")
             Script.AppendLine("  }")
             Script.AppendLine("  if ($r.Status -eq 'Valid') { 'OK' | Out-File -FilePath $out -Encoding UTF8 }")
@@ -833,7 +834,14 @@ Friend Module ModSign
             If Not File.Exists(ResultPath) Then Return "没拿到签名结果，可能被安全软件拦下了"
             Dim Text As String = File.ReadAllText(ResultPath, Encoding.UTF8).Trim()
             If Text.StartsWith("OK") Then Return ""
-            If Text.StartsWith("FAIL") Then Return Text.Substring(4).Trim()
+            If Text.StartsWith("FAIL") Then
+                Dim Msg As String = Text.Substring(4).Trim()
+                '时间戳服务器连不上时说人话，别把 0x80072EFF 直接甩给用户
+                If Msg.Contains("0x80072E") OrElse Msg.Contains("0x80072e") Then
+                    Return "连不上时间戳服务器（" & Msg & "）。文件没有被签名，稍后重试或换个网络就行"
+                End If
+                Return Msg
+            End If
             Return Text
         Catch ex As Exception
             Return ex.Message
