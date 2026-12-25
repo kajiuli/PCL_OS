@@ -225,44 +225,46 @@ Friend Module ModSign
             IsCopy = True
         End If
 
-        '5. 后台流水线：混淆 → 改版本号 → 写指纹 → 签名（混淆会重建 PE，所以放在最前面）
+        '5. 后台流水线：混淆 → 改版本号 → 签名 → 补时间戳 → 写指纹（混淆会重建 PE，所以放在最前面）
         Hint("正在处理：" & Path.GetFileName(SignTarget), HintType.Blue)
         RunInThread(
             Sub()
                 Dim Result As String = ""
+                '以前这里会先"试签"一次再混淆：那等于多消耗一次 YubiKey 的私钥操作，
+                '而每碰一次私钥就要输一遍 PIN，再加上时间戳失败重试，一次流程能让人输四次。
+                '试签能挡住的问题（证书没私钥、钥匙没插）在选证书那步已经筛过了，直接混淆。
                 If Opt.Obfuscate Then
-                    '混淆会破坏签名，所以先签一次确认证书和流程都没问题，签完自检再混淆
-                    RunInUi(Sub() Hint("正在试签：" & Path.GetFileName(SignTarget), HintType.Blue))
-                    Result = SignOnce(SignTarget, Picked)
-                    If Result = "" Then
-                        Dim State As Integer = WinVerifyTrustFile(SignTarget)
-                        If State <> 0 Then
-                            Result = $"试签后自检失败（0x{State:X8}），已在混淆前停止"
-                        Else
-                            RunInUi(Sub() Hint("试签自检通过，开始混淆", HintType.Blue))
-                            Result = ObfuscateFile(SignTarget, Opt)
-                        End If
-                    End If
+                    RunInUi(Sub() Hint("正在混淆：" & Path.GetFileName(SignTarget), HintType.Blue))
+                    Result = ObfuscateFile(SignTarget, Opt)
                 End If
                 '改版本号放在混淆之后：混淆会重建 PE，先改容易被抹掉
                 If Result = "" AndAlso Opt.ChangeVersion AndAlso Opt.NewVersion <> "" Then
                     RunInUi(Sub() Hint("正在改版本号 → " & Opt.NewVersion, HintType.Blue))
                     Result = PatchVersion(SignTarget, Opt.NewVersion)
                 End If
-                '防篡改指纹必须在最终签名之前写进去，签名会把它一起保护起来
+                '防篡改指纹不在这里写：它要盖住签名后的整份文件，见下面签名之后那一步
+                '防篡改指纹放到签名之后写：指纹在证书表后面，追加它不会破坏签名；
+                '而且它盖的是“签名后的整份文件”，不会再出现签完自己就判不一致的情况
+                If Result = "" Then
+                    LastSignNote = ""
+                    RunInUi(Sub() Hint("正在签名：" & Path.GetFileName(SignTarget) & "，请在系统弹框里输入 PIN（整个流程只输这一次）", HintType.Blue))
+                    Result = SignOnce(SignTarget, Picked)
+                End If
                 If Result = "" AndAlso Opt.AntiTamper Then
                     RunInUi(Sub() Hint("正在写入防篡改指纹", HintType.Blue))
-                    Result = EmbedTamperMark(SignTarget)
-                End If
-                If Result = "" Then
-                    RunInUi(Sub() Hint("正在签名：" & Path.GetFileName(SignTarget) & "，请在系统弹框里插入 YubiKey 并输入 PIN", HintType.Blue))
-                    Result = SignOnce(SignTarget, Picked)
+                    Dim MarkError As String = EmbedTamperMark(SignTarget)
+                    If MarkError <> "" Then LastSignNote = If(LastSignNote = "", MarkError, LastSignNote & "；" & MarkError)
                 End If
                 RunInUi(
                     Sub()
                         If Result = "" Then
                             Dim Tip As String = "处理完成：" & Path.GetFileName(SignTarget) &
-                                                "（签名者 " & Picked.GetNameInfo(X509NameType.SimpleName, False) & "，已加时间戳"
+                                                "（签名者 " & Picked.GetNameInfo(X509NameType.SimpleName, False)
+                            If LastSignNote = "" Then
+                                Tip &= "，已加时间戳"
+                            Else
+                                Tip &= "，" & LastSignNote
+                            End If
                             If Opt.Obfuscate Then Tip &= "，已加密混淆"
                             Tip &= "）"
                             If IsCopy Then Tip &= "，原文件未改动"
@@ -277,6 +279,78 @@ Friend Module ModSign
 
     Private Function SignOnce(Target As String, Picked As X509Certificate2) As String
         Return DoSign(Target, Picked.Thumbprint)
+    End Function
+
+    ''' <summary>最近一次签名的附加说明（例如没打上时间戳）。签名成功时也可能有内容。</summary>
+    Friend LastSignNote As String = ""
+
+    ''' <summary>
+    ''' 给已签好的文件补时间戳。这一步只用文件的签名、不碰私钥，所以失败重试也不会再要 PIN。
+    ''' 返回空字符串表示时间戳加上了，否则返回一句人话说明为什么没加。
+    ''' </summary>
+    Private Function AddTimestamp(Target As String) As String
+        Dim Tool As String = FindSignTool()
+        If Tool = "" Then Return "工具上没找到 signtool，这次没加时间戳（签名本身有效，只是证书过期后无法自证时间）"
+        For Each Server As String In New String() {TimestampPrimary, TimestampBackup}
+            Try
+                Dim Info As New ProcessStartInfo(Tool, "timestamp /t " & Server & " """ & Target & """") With {
+                    .CreateNoWindow = True,
+                    .UseShellExecute = False,
+                    .RedirectStandardOutput = True,
+                    .RedirectStandardError = True
+                }
+                Using P As Process = Process.Start(Info)
+                    Dim OutTask As System.Threading.Tasks.Task(Of String) = P.StandardOutput.ReadToEndAsync()
+                    Dim ErrTask As System.Threading.Tasks.Task(Of String) = P.StandardError.ReadToEndAsync()
+                    If Not P.WaitForExit(60000) Then
+                        Try
+                            P.Kill()
+                        Catch
+                        End Try
+                        Continue For
+                    End If
+                    If P.ExitCode = 0 Then Return ""
+                    OutTask.Wait(2000)
+                    ErrTask.Wait(2000)
+                End Using
+            Catch
+            End Try
+        Next
+        Return "时间戳服务器连不上，这次没加时间戳（签名本身有效，只是证书过期后无法自证时间）"
+    End Function
+
+    ''' <summary>找 signtool.exe：先看 PATH，再看 Windows SDK 的 bin 目录。</summary>
+    Private Function FindSignTool() As String
+        Try
+            Dim PathVar As String = Environment.GetEnvironmentVariable("PATH")
+            If Not String.IsNullOrWhiteSpace(PathVar) Then
+                For Each Dir As String In PathVar.Split(";"c)
+                    Try
+                        If Dir.Trim() = "" Then Continue For
+                        Dim Candidate As String = IO.Path.Combine(Dir.Trim(), "signtool.exe")
+                        If IO.File.Exists(Candidate) Then Return Candidate
+                    Catch
+                    End Try
+                Next
+            End If
+        Catch
+        End Try
+        Try
+            Dim Kits As String = IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Windows Kits", "10", "bin")
+            If IO.Directory.Exists(Kits) Then
+                Dim Versions As String() = IO.Directory.GetDirectories(Kits)
+                Array.Sort(Versions)
+                Array.Reverse(Versions)
+                For Each VersionDir As String In Versions
+                    For Each Arch As String In New String() {"x64", "x86"}
+                        Dim Candidate As String = IO.Path.Combine(VersionDir, Arch, "signtool.exe")
+                        If IO.File.Exists(Candidate) Then Return Candidate
+                    Next
+                Next
+            End If
+        Catch
+        End Try
+        Return ""
     End Function
 
     ''' <summary>
@@ -554,21 +628,19 @@ Friend Module ModSign
     Private Const TamperHashLength As Integer = 32
 
     ''' <summary>在文件里找指纹块的起点；没有返回 -1。</summary>
+    ''' <summary>
+    ''' 指纹块固定贴在文件最末尾（证书表之后），只认这个位置。
+    ''' 老版本把它写在签名之前、夹在 PE 本体和证书表中间，那种一律当成“没有指纹”，
+    ''' 免得截断时把后面的证书表连着切掉、反而把签名弄坏。
+    ''' </summary>
     Private Function FindTamperMark(Data As Byte()) As Integer
         Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(TamperMagic)
         Dim Start As Integer = Data.Length - Magic.Length - TamperHashLength
         If Start < 0 Then Return -1
-        For i = Start To 0 Step -1
-            Dim Matched As Boolean = True
-            For k = 0 To Magic.Length - 1
-                If Data(i + k) <> Magic(k) Then
-                    Matched = False
-                    Exit For
-                End If
-            Next
-            If Matched Then Return i
+        For k = 0 To Magic.Length - 1
+            If Data(Start + k) <> Magic(k) Then Return -1
         Next
-        Return -1
+        Return Start
     End Function
 
     ''' <summary>PE 里“签名时会变”的字段位置（校验和、证书表目录项）。解析失败返回 Nothing。</summary>
@@ -651,7 +723,11 @@ Friend Module ModSign
         End Try
     End Function
 
-    ''' <summary>写入（或刷新）文件尾的指纹块。必须在最终签名之前调用。返回空串表示成功。</summary>
+    ''' <summary>
+    ''' 写入（或刷新）文件尾的指纹块。必须在最终签名和时间戳都做完之后调用。
+    ''' 指纹追加在证书表后面：Authenticode 只保护到证书表为止，所以追加/刷新指纹都不会破坏签名，
+    ''' 而指纹覆盖的是“整份签名后的文件”，签名改了什么都算得一致，不会出现签完就自检不过的死循环。
+    ''' </summary>
     Friend Function EmbedTamperMark(Target As String) As String
         Try
             Dim Data As Byte() = IO.File.ReadAllBytes(Target)
@@ -661,9 +737,7 @@ Friend Module ModSign
                 Array.Copy(Data, Trimmed, Existing)
                 Data = Trimmed
             End If
-            '旧签名（证书表）也切掉：签名时会剥离它，不能算进哈希
-            Data = StripCertificateTable(Data)
-            'PE 头解析不出来就别写：那样签名前后算出来的哈希会对不上，反而误报
+            'PE 头解析不出来就别写：那样校验时算出来的哈希会对不上，反而误报
             If GetSignSensitiveFields(Data) Is Nothing Then Return "这个 exe 的 PE 结构没解析出来，跳过防篡改指纹"
             Dim Hash As Byte() = ComputeTamperHash(Data, Data.Length)
             Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(TamperMagic)
@@ -887,11 +961,10 @@ Friend Module ModSign
             Script.AppendLine("$out = '" & Escape(ResultPath) & "'")
             Script.AppendLine("try {")
             Script.AppendLine("  $cert = Get-Item -Path 'Cert:\CurrentUser\My\" & Escape(Thumbprint) & "'")
-            Script.AppendLine("  $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -TimestampServer '" & TimestampPrimary & "' -HashAlgorithm SHA256")
-            '时间戳服务器连不上/被重置（0x80072EFF、0x80072EE2 等）也算可重试：换备用服务器再来一次
-            Script.AppendLine("  if ($r.Status -ne 'Valid' -and $r.StatusMessage -match 'timestamp|Timestamp|时间戳|timeout|超时|0x80096005|0x800B0101|0x80072') {")
-            Script.AppendLine("    $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -TimestampServer '" & TimestampBackup & "' -HashAlgorithm SHA256")
-            Script.AppendLine("  }")
+            '只签名、不带时间戳：私钥操作就这一次，YubiKey 的 PIN 只会弹一次。
+            '时间戳服务器连不上时绝不在这里重签——重签要再动一次私钥，又得多输一遍 PIN，
+            '而且失败时会留下“已签名但流程报错”的半成品。时间戳等签完再单独补（AddTimestamp）。
+            Script.AppendLine("  $r = Set-AuthenticodeSignature -FilePath '" & Escape(Target) & "' -Certificate $cert -HashAlgorithm SHA256")
             Script.AppendLine("  if ($r.Status -eq 'Valid') { 'OK' | Out-File -FilePath $out -Encoding UTF8 }")
             Script.AppendLine("  else { ('FAIL ' + $r.Status + ' ' + $r.StatusMessage) | Out-File -FilePath $out -Encoding UTF8 }")
             Script.AppendLine("} catch {")
@@ -924,7 +997,11 @@ Friend Module ModSign
 
             If Not File.Exists(ResultPath) Then Return "没拿到签名结果，可能被安全软件拦下了"
             Dim Text As String = File.ReadAllText(ResultPath, Encoding.UTF8).Trim()
-            If Text.StartsWith("OK") Then Return ""
+            If Text.StartsWith("OK") Then
+                '签名已经进文件了，时间戳只是附加信息：补不上也算签成功，绝不回头重签
+                LastSignNote = AddTimestamp(Target)
+                Return ""
+            End If
             If Text.StartsWith("FAIL") Then
                 Dim Msg As String = Text.Substring(4).Trim()
                 '时间戳服务器连不上时说人话，别把 0x80072EFF 直接甩给用户
