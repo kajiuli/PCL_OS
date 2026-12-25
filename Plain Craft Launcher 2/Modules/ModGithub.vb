@@ -26,13 +26,27 @@ Friend Module ModGithub
 
     Private Const TokenKey As String = "SecretGithubToken"
     Private Const DeveloperKey As String = "SecretGithubDeveloper"
+    '本机 YubiKey 挑战签名通过的标记，和 GitHub 那条并列，任一为真都算开发者
+    Private Const YubiDeveloperKey As String = "SecretYubiDeveloper"
 
-    ''' <summary>当前是否已确认是仓库开发者。</summary>
+    ''' <summary>当前是否已确认是开发者：GitHub 仓库权限通过，或本机 YubiKey 挑战签名通过。</summary>
     Friend ReadOnly Property GithubDeveloper As Boolean
         Get
-            Return Settings.Get(Of Boolean)(DeveloperKey)
+            Return YubikeyDeveloper OrElse Settings.Get(Of Boolean)(DeveloperKey)
         End Get
     End Property
+
+    ''' <summary>是不是靠本机 YubiKey 验证成为开发者的，界面按这个显示身份来源。</summary>
+    Friend ReadOnly Property YubikeyDeveloper As Boolean
+        Get
+            Return Settings.Get(Of Boolean)(YubiDeveloperKey)
+        End Get
+    End Property
+
+    ''' <summary>记下 YubiKey 验证结果（True 通过 / False 失效）。</summary>
+    Friend Sub SetYubikeyDeveloper(Value As Boolean)
+        Settings.Set(YubiDeveloperKey, Value)
+    End Sub
 
     Friend ReadOnly Property GithubToken As String
         Get
@@ -193,8 +207,10 @@ Friend Module ModGithub
     Friend Sub GithubSignOut()
         Settings.Set(TokenKey, "")
         Settings.Set(DeveloperKey, False)
+        'YubiKey 那条也一起清掉，退出就是彻底退出
+        Settings.Set(YubiDeveloperKey, False)
         ModAfdian.RefreshSkin3DGate()
-        Hint("已退出 GitHub 账号", HintType.Blue)
+        Hint("已退出开发者身份", HintType.Blue)
     End Sub
 
 #End Region

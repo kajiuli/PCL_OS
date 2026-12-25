@@ -146,7 +146,7 @@ Friend Module ModAfdian
     ''' <summary>开发者选一个档位来模拟，用来测试不同档位解锁不同主题。</summary>
     Friend Sub DevPlanInteractive()
         If Not ModGithub.GithubDeveloper Then
-            Hint("先点「我是开发者」完成 GitHub 验证", HintType.Red)
+            Hint("先点「我是开发者」完成开发者验证", HintType.Red)
             Return
         End If
         Dim Choices As New List(Of IMyRadio)

@@ -46,6 +46,7 @@ Public Class Settings
         New Setting("SecretAfdianUnlocked", False, Source:=Sources.Registry, Encrypted:=True), '爱发电赞助解锁标记
         New Setting("SecretGithubToken", "", Source:=Sources.Registry, Encrypted:=True), 'GitHub Device Flow 令牌
         New Setting("SecretGithubDeveloper", False, Source:=Sources.Registry, Encrypted:=True), 'GitHub 开发者标记
+        New Setting("SecretYubiDeveloper", False, Source:=Sources.Registry, Encrypted:=True), 'YubiKey 挑战签名通过的开发者标记
         New Setting("SecretDevPlanId", "", Source:=Sources.Registry, Encrypted:=True), '开发者模拟的赞助档位
         New Setting("SecretSignCertThumb", "", Source:=Sources.Registry, Encrypted:=True), '上次签名用的证书指纹，下次默认选中它
         New Setting("SecretAfdianEverSponsored", False, Source:=Sources.Registry, Encrypted:=True), '曾经赞助过（任何档位，永久保留铁杆粉）

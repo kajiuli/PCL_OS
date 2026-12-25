@@ -8,7 +8,7 @@
         <StackPanel x:Name="PanMain" Margin="25,10" Grid.IsSharedSizeScope="True">
             <local:MyCard Margin="0,15" Title="开发者工具">
                 <StackPanel Margin="21,40,21,16">
-                    <local:MyListItem IsHitTestVisible="False" Title="当前身份：GitHub 开发者验证" Margin="-5,0,0,10" />
+                    <local:MyListItem x:Name="ItemDeveloperIdentity" IsHitTestVisible="False" Title="当前身份：开发者验证" Margin="-5,0,0,10" />
                     <StackPanel Orientation="Horizontal">
                         <local:MyButton x:Name="BtnDeveloperDevPlan" Text="模拟档位" Height="34" Width="110" Margin="0,0,10,0"
                                         ToolTip="选一个赞助档位来模拟，只解锁这个档位对应的主题" />

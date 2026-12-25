@@ -30,7 +30,9 @@
             LabLauncherAccount.Text = "当前身份：开发者模拟档位"
         ElseIf ModGithub.GithubDeveloper Then
             PanLauncherAccount.Visibility = Visibility.Visible
-            LabLauncherAccount.Text = "当前身份：GitHub 开发者验证"
+            LabLauncherAccount.Text = If(ModGithub.YubikeyDeveloper,
+                                         "当前身份：YubiKey 5C NFC",
+                                         "当前身份：GitHub 开发者验证")
         Else
             PanLauncherAccount.Visibility = Visibility.Collapsed
         End If

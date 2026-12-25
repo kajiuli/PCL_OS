@@ -16,10 +16,90 @@ Friend Module ModSign
     Private Const TimestampPrimary As String = "http://timestamp.digicert.com"
     Private Const TimestampBackup As String = "http://timestamp.sectigo.com"
 
+    ''' <summary>
+    ''' 开发者身份：列出可用的身份证书让用户挑一张（UI 线程调用）。
+    ''' 只收带私钥、由自家 CA 签发的；只看 HasPrivateKey，不碰密钥容器，免得提前弹系统选卡框。
+    ''' 成功返回选中的证书；没有证书或用户取消时返回 Nothing，失败原因写进 ErrorText。
+    ''' </summary>
+    Friend Function PickDeveloperCert(ByRef ErrorText As String) As X509Certificate2
+        ErrorText = ""
+        Dim Certs As New List(Of X509Certificate2)
+        Dim Store As New X509Store(StoreName.My, StoreLocation.CurrentUser)
+        Try
+            Store.Open(OpenFlags.ReadOnly)
+            For Each Item As X509Certificate2 In Store.Certificates
+                If Item.HasPrivateKey AndAlso IsCertFromOwnCa(Item) Then Certs.Add(Item)
+            Next
+        Catch ex As Exception
+            ErrorText = "读取证书失败：" & ex.Message
+            Return Nothing
+        Finally
+            Store.Close()
+        End Try
+        If Certs.Count = 0 Then
+            ErrorText = "没找到身份证书：请把 YubiKey 的 PIV 证书装进「当前用户 → 个人」证书存储"
+            Return Nothing
+        End If
+        If Certs.Count = 1 Then Return Certs(0)
+
+        '多张时弹选择框，默认上次用过的那张
+        Dim LastThumb As String = Settings.Get("SecretSignCertThumb")
+        Dim DefaultIndex As Integer = 0
+        If Not String.IsNullOrWhiteSpace(LastThumb) Then
+            For i = 0 To Certs.Count - 1
+                If String.Equals(Certs(i).Thumbprint, LastThumb, StringComparison.OrdinalIgnoreCase) Then
+                    DefaultIndex = i
+                    Exit For
+                End If
+            Next
+        End If
+        Dim Choices As New List(Of IMyRadio)
+        For i = 0 To Certs.Count - 1
+            Dim Item As X509Certificate2 = Certs(i)
+            Choices.Add(New MyRadioBox With {
+                .Text = CertTitle(Item),
+                .Checked = (i = DefaultIndex)
+            })
+        Next
+        Dim Selected As Integer? = MyMsgBoxSelect(Choices, "选择身份证书", "验证", "取消")
+        If Selected Is Nothing Then Return Nothing
+        Return Certs(Selected.Value)
+    End Function
+
+    ''' <summary>
+    ''' 用选中的证书做一次挑战签名：私钥签、公钥验，证明钥匙确实在手，全程不联网。
+    ''' 返回空字符串表示通过，否则是失败原因。会弹系统选卡框和 PIN 框，请放在后台线程里跑。
+    ''' </summary>
+    Friend Function VerifyDeveloperKey(Cert As X509Certificate2) As String
+        If Cert Is Nothing Then Return "没选证书"
+        '随机挑战：每次都不一样，签出来的东西没法复用
+        Dim Challenge(31) As Byte
+        Using Rng As New RNGCryptoServiceProvider
+            Rng.GetBytes(Challenge)
+        End Using
+        Try
+            Using Key As RSA = Cert.GetRSAPrivateKey()
+                If Key Is Nothing Then Return "这张证书的私钥不在钥匙里，换一张再试"
+                '这一步会弹出系统的选卡框和 PIN 框
+                Dim Signed As Byte() = Key.SignData(Challenge, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                Using Pub As RSA = Cert.GetRSAPublicKey()
+                    If Pub Is Nothing OrElse Not Pub.VerifyData(Challenge, Signed, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1) Then
+                        Return "YubiKey 验证失败：签名对不上，请重试一次"
+                    End If
+                End Using
+            End Using
+        Catch ex As Exception
+            Return "YubiKey 验证失败：" & ex.Message
+        End Try
+        '记住这张证书，签名工具和下次验证都默认它
+        Settings.Set("SecretSignCertThumb", Cert.Thumbprint)
+        Return ""
+    End Function
+
     ''' <summary>选一个 exe、选一张证书，然后签名。</summary>
     Friend Sub SignInteractive()
         If Not ModGithub.GithubDeveloper Then
-            Hint("先通过「关于 → 我是开发者」完成 GitHub 验证", HintType.Red)
+            Hint("先通过「关于」连点五次完成开发者验证", HintType.Red)
             Return
         End If
 
