@@ -414,9 +414,37 @@ Friend Module ModSign
         End Try
     End Function
 
+    ''' <summary>
+    ''' 把 exe 里内嵌的依赖 dll 倒到指定目录。
+    ''' 单文件发布的启动器目录里没有 MeloongCore.dll 这些文件，ConfuserEx 却要按引用去找，
+    ''' 缺一个就抛 AssemblyResolveException，所以混淆前先把它们摆出来。
+    ''' </summary>
+    Private Function DumpEmbeddedDlls(Dir As String) As Integer
+        Dim Names As String() = {
+            "MeloongCore", "MeloongCore.Wpf", "PCLCS", "Newtonsoft.Json",
+            "NAudio", "Ookii.Dialogs.Wpf", "Imazen.WebP", "CacheCow.Common",
+            "CacheCow.Client.FileStore", "CacheCow.Client", "ThrottleDebounce",
+            "System.Net.Http.Formatting"}
+        Dim Count As Integer = 0
+        For Each Name As String In Names
+            Try
+                Dim Data As Byte() = TryCast(My.Resources.ResourceManager.GetObject(Name), Byte())
+                If Data Is Nothing Then Data = TryCast(My.Resources.ResourceManager.GetObject(Name & ".dll"), Byte())
+                If Data Is Nothing Then Continue For
+                IO.File.WriteAllBytes(IO.Path.Combine(Dir, Name & ".dll"), Data)
+                Count += 1
+            Catch ex As Exception
+                Logger.Warn(ex, "导出内嵌依赖失败：" & Name)
+            End Try
+        Next
+        Return Count
+    End Function
+
     ''' <summary>混淆一个 exe（原地替换）。返回空字符串表示成功。</summary>
     Private Function ObfuscateFile(Target As String, Opt As MySignOptions) As String
         Dim WorkDir As String = IO.Path.Combine(IO.Path.GetTempPath(), "PCL", "Obf_" & Guid.NewGuid().ToString("N").Substring(0, 8))
+        '为混淆临时摆到 exe 旁边的依赖 dll，结束时删掉，别把人目录搞乱
+        Dim Deposited As New List(Of String)
         Try
             Dim Cli As String = EnsureConfuser()
             If Cli = "" Then
@@ -428,6 +456,19 @@ Friend Module ModSign
             If Opt.ObfResources Then Protections.Add("resources")
             If Opt.ObfAntiDebug Then Protections.Add("anti debug")
             If Protections.Count = 0 Then Return "勾了加密，但一项都没选"
+
+            '先把内嵌依赖倒出来，再摆到 exe 所在目录：ConfuserEx 解析引用时就在 baseDir 里找
+            Dim DepDir As String = IO.Path.Combine(WorkDir, "deps")
+            IO.Directory.CreateDirectory(DepDir)
+            Dim Dumped As Integer = DumpEmbeddedDlls(DepDir)
+            Dim BaseDir As String = IO.Path.GetDirectoryName(Target)
+            For Each DepFile As String In IO.Directory.GetFiles(DepDir, "*.dll")
+                Dim Dest As String = IO.Path.Combine(BaseDir, IO.Path.GetFileName(DepFile))
+                If Not IO.File.Exists(Dest) Then
+                    IO.File.Copy(DepFile, Dest)
+                    Deposited.Add(Dest)
+                End If
+            Next
 
             Dim OutDir As String = IO.Path.Combine(WorkDir, "out")
             IO.Directory.CreateDirectory(OutDir)
@@ -475,6 +516,10 @@ Friend Module ModSign
                 If Proc.ExitCode <> 0 Then
                     Dim Tail As String = ProcLog.ToString().Trim()
                     If Tail.Length > 400 Then Tail = Tail.Substring(Tail.Length - 400)
+                    If Tail.Contains("AssemblyResolveException") OrElse Tail.Contains("Could not resolve") Then
+                        Return "ConfuserEx 找不到依赖 dll（已自动摆出 " & Dumped & " 个内嵌依赖）：" & Tail &
+                               vbCrLf & "把报错里那个 dll 放到 exe 同目录再试一次就行"
+                    End If
                     Return "ConfuserEx 报错：" & Tail
                 End If
             End Using
@@ -486,6 +531,13 @@ Friend Module ModSign
         Catch ex As Exception
             Return "混淆失败：" & ex.Message
         Finally
+            '删掉这次临时摆到 exe 旁边的依赖 dll
+            For Each TempDll As String In Deposited
+                Try
+                    If IO.File.Exists(TempDll) Then IO.File.Delete(TempDll)
+                Catch
+                End Try
+            Next
             Try
                 If IO.Directory.Exists(WorkDir) Then IO.Directory.Delete(WorkDir, True)
             Catch
