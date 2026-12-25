@@ -113,28 +113,28 @@ Friend Module ModSecret
     ''' </summary>
     Private Function BuildDarkPalette(Hue As Double, Sat As Double) As String()
         Return New String() {
-            HsvToHex(Hue, Math.Min(Sat, 0.16), 0.94),
-            HsvToHex(Hue, Math.Min(Sat, 0.85), 0.55),
-            HsvToHex(Hue, Math.Min(Sat, 0.72), 0.98),
-            HsvToHex(Hue, Math.Min(Sat, 0.62), 1.0),
-            HsvToHex(Hue, Math.Min(Sat, 0.5), 0.95),
-            HsvToHex(Hue, Math.Min(Sat, 0.32), 0.18),
-            HsvToHex(Hue, Math.Min(Sat, 0.28), 0.14),
-            HsvToHex(Hue, Math.Min(Sat, 0.24), 0.11)
+            HsvToHex(Hue, Math.Min(Sat, 0.16), 0.94),   '1 正文：亮，压到几乎无彩
+            HsvToHex(Hue, Math.Min(Sat, 0.65), 0.86),   '2 次要文字/弹窗标题：必须够亮，否则深底上看不见
+            HsvToHex(Hue, Math.Min(Sat, 0.75), 1.0),    '3 主色
+            HsvToHex(Hue, Math.Min(Sat, 0.62), 0.95),   '4 主色浅
+            HsvToHex(Hue, Math.Min(Sat, 0.5), 0.85),    '5 更浅：描边、图标
+            HsvToHex(Hue, Math.Min(Sat, 0.32), 0.18),   '6 面板底
+            HsvToHex(Hue, Math.Min(Sat, 0.28), 0.14),   '7 卡片底
+            HsvToHex(Hue, Math.Min(Sat, 0.24), 0.11)    '8 页面底
         }
     End Function
 
     ''' <summary>暗色下的中性色：文字与描边同样取自当前色相，只是饱和度压得很低。</summary>
     Private Function BuildDarkNeutral(Hue As Double, Sat As Double) As String()
         Return New String() {
-            HsvToHex(Hue, Math.Min(Sat, 0.16), 0.94),
-            HsvToHex(Hue, Math.Min(Sat, 0.22), 0.72),
-            HsvToHex(Hue, Math.Min(Sat, 0.2), 0.62),
-            HsvToHex(Hue, Math.Min(Sat, 0.18), 0.48),
-            HsvToHex(Hue, Math.Min(Sat, 0.26), 0.24),
-            HsvToHex(Hue, Math.Min(Sat, 0.28), 0.17),
-            HsvToHex(Hue, Math.Min(Sat, 0.26), 0.13),
-            HsvToHex(Hue, Math.Min(Sat, 0.24), 0.09)
+            HsvToHex(Hue, Math.Min(Sat, 0.16), 0.94),   '1 标题文字
+            HsvToHex(Hue, Math.Min(Sat, 0.22), 0.74),   '2 次要文字
+            HsvToHex(Hue, Math.Min(Sat, 0.2), 0.64),    '3 说明文字
+            HsvToHex(Hue, Math.Min(Sat, 0.18), 0.58),   '4 提示文字：原来 0.48 太暗，深底上读不出来
+            HsvToHex(Hue, Math.Min(Sat, 0.26), 0.3),    '5 描边
+            HsvToHex(Hue, Math.Min(Sat, 0.28), 0.2),    '6 浅底
+            HsvToHex(Hue, Math.Min(Sat, 0.26), 0.15),   '7 更浅底
+            HsvToHex(Hue, Math.Min(Sat, 0.24), 0.11)    '8 页面底
         }
     End Function
 
