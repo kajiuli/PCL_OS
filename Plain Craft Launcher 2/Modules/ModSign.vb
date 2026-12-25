@@ -562,6 +562,43 @@ Friend Module ModSign
         End Using
     End Function
 
+    ''' <summary>
+    ''' 按 Security 目录项把已有的证书表从数据尾部切掉，并把失效的目录项清零。
+    ''' 签名时 Set-AuthenticodeSignature 会先剥离旧签名，那一段内容会消失；
+    ''' 如果算哈希时把它算进去，签完必然对不上，启动就会误报被改过。
+    ''' </summary>
+    Private Function StripCertificateTable(Data As Byte()) As Byte()
+        Try
+            If Data.Length < &H200 Then Return Data
+            If Data(0) <> &H4D OrElse Data(1) <> &H5A Then Return Data
+            Dim PeOffset As Integer = BitConverter.ToInt32(Data, &H3C)
+            If PeOffset <= 0 OrElse PeOffset + &H60 >= Data.Length Then Return Data
+            Dim OptHeader As Integer = PeOffset + 24
+            Dim Magic As Integer = BitConverter.ToUInt16(Data, OptHeader)
+            Dim DataDir As Integer
+            If Magic = &H20B Then
+                DataDir = OptHeader + &H60
+            ElseIf Magic = &H10B Then
+                DataDir = OptHeader + &H70
+            Else
+                Return Data
+            End If
+            If DataDir + 40 >= Data.Length Then Return Data
+            Dim CertAddress As Integer = BitConverter.ToInt32(Data, DataDir + 32)
+            Dim CertSize As Integer = BitConverter.ToInt32(Data, DataDir + 36)
+            If CertAddress <= 0 OrElse CertSize <= 0 Then Return Data
+            If CertAddress >= Data.Length Then Return Data
+            '证书表（以及它后面可能残留的旧指纹块）一起截掉，只留 PE 本体
+            Dim Trimmed(CertAddress - 1) As Byte
+            Array.Copy(Data, Trimmed, CertAddress)
+            '目录项指向已经不存在的区域了，清零，免得 PE 结构坏掉
+            Array.Clear(Trimmed, DataDir + 32, 8)
+            Return Trimmed
+        Catch
+            Return Data
+        End Try
+    End Function
+
     ''' <summary>写入（或刷新）文件尾的指纹块。必须在最终签名之前调用。返回空串表示成功。</summary>
     Friend Function EmbedTamperMark(Target As String) As String
         Try
@@ -572,6 +609,8 @@ Friend Module ModSign
                 Array.Copy(Data, Trimmed, Existing)
                 Data = Trimmed
             End If
+            '旧签名（证书表）也切掉：签名时会剥离它，不能算进哈希
+            Data = StripCertificateTable(Data)
             'PE 头解析不出来就别写：那样签名前后算出来的哈希会对不上，反而误报
             If GetSignSensitiveFields(Data) Is Nothing Then Return "这个 exe 的 PE 结构没解析出来，跳过防篡改指纹"
             Dim Hash As Byte() = ComputeTamperHash(Data, Data.Length)
