@@ -14,8 +14,8 @@ Public Class MySignOptions
     Public Property ObfAntiDebug As Boolean
     Public Property AntiTamper As Boolean
     Public Property ExportHash As Boolean
-    '内置同步码：写进 exe，玩家打开启动器就能直接同步，不用再问服主要码
-    Public Property BuiltinSyncCode As String = ""
+    '内置同步码：可以填多个（一行一个），写进 exe 后玩家打开启动器就能直接同步，不用问服主要码
+    Public Property BuiltinSyncCodes As New List(Of String)
 
     Public Sub New(Optional defaultVersion As String = "")
         InitializeComponent()
@@ -87,10 +87,10 @@ Public Class MySignOptions
             ChkAntiDebug.Checked = ReadIni(Ini, "AntiDebug", "0") = "1"
             ChkAntiTamper.Checked = ReadIni(Ini, "AntiTamper", "0") = "1"
             ChkExportHash.Checked = ReadIni(Ini, "ExportHash", "0") = "1"
-            '内置同步码本身也记下来：签同一个启动器要反复填同一个码，记着省事
+            '内置同步码本身也记下来：签同一个启动器要反复填同样的码，记着省事
             Dim SavedSync As String = ReadIni(Ini, "BuiltinSync", "")
             If SavedSync <> "" Then
-                TxtBuiltinSync.Text = SavedSync
+                TxtBuiltinSync.Text = String.Join(vbCrLf, SavedSync.Split("|"c, StringSplitOptions.RemoveEmptyEntries))
                 ChkBuiltinSync.Checked = True
             Else
                 ChkBuiltinSync.Checked = ReadIni(Ini, "BuiltinSyncOn", "0") = "1"
@@ -163,24 +163,24 @@ Public Class MySignOptions
         ObfAntiDebug = ChkAntiDebug.Checked
         AntiTamper = ChkAntiTamper.Checked
         ExportHash = ChkExportHash.Checked
-        BuiltinSyncCode = ""
+        BuiltinSyncCodes.Clear()
         If ChkBuiltinSync.Checked Then
-            Dim Code As String = If(TxtBuiltinSync.Text, "").Trim()
-            If Code = "" Then
+            '一行一个码；逗号、分号、空格也当分隔符，免得手抄成一长串还非得换行
+            Dim Parts As String() = If(TxtBuiltinSync.Text, "").Split(
+                New Char() {ChrW(10), ChrW(13), ","c, ";"c, " "c, ChrW(9)}, StringSplitOptions.RemoveEmptyEntries)
+            For Each Part As String In Parts
+                Dim Code As String = Part.Trim()
+                If Code = "" Then Continue For
+                If Code.Length > 256 Then
+                    ShowError("有一个内置同步码太长了，单个最多 256 个字符。")
+                    Return
+                End If
+                If Not BuiltinSyncCodes.Contains(Code) Then BuiltinSyncCodes.Add(Code)
+            Next
+            If BuiltinSyncCodes.Count = 0 Then
                 ShowError("勾了内置同步码，但输入框是空的。")
                 Return
             End If
-            If Code.Length > 256 Then
-                ShowError("内置同步码太长了，最多 256 个字符。")
-                Return
-            End If
-            For Each C As Char In Code
-                If Char.IsWhiteSpace(C) Then
-                    ShowError("内置同步码里不能有空格或换行。")
-                    Return
-                End If
-            Next
-            BuiltinSyncCode = Code
         End If
         If Obfuscate AndAlso Not (ObfConstants OrElse ObfCtrlFlow OrElse ObfResources OrElse ObfAntiDebug) Then
             ShowError("勾了加密，但一项都没选，至少要选一项。")

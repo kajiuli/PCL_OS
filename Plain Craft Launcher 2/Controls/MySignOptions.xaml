@@ -30,9 +30,11 @@
             <my:MyCheckBox x:Name="ChkAntiTamper" Text="防篡改（写入文件指纹，签名前生效，和签名兼容）" Margin="0,16,0,0" />
 
             <my:MyCheckBox x:Name="ChkBuiltinSync" Text="内置同步码（写进启动器，玩家打开就能同步）" Margin="0,16,0,0" />
-            <TextBox x:Name="TxtBuiltinSync" Margin="26,6,0,0" Height="28" VerticalContentAlignment="Center" Padding="6,0" IsEnabled="False" />
+            <TextBox x:Name="TxtBuiltinSync" Margin="26,6,0,0" Height="64" IsEnabled="False"
+                     VerticalContentAlignment="Top" Padding="6,4" AcceptsReturn="True"
+                     TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" />
             <TextBlock FontSize="12" Foreground="{DynamicResource ColorBrushGray3}" TextWrapping="Wrap" Margin="26,6,0,0"
-                       Text="留空则不内置。码会明文写进 exe，只靠签名保护没被改过；分发对象不可控时请用只读权限的码。" />
+                       Text="一行一个码，可以填多个。留空则不内置。码会明文写进 exe，只靠签名保护没被改过；分发对象不可控时请用只读权限的码。" />
 
             <my:MyCheckBox x:Name="ChkExportHash" Text="结束后显示这张证书的白名单常量（三哈希，用于写进内置校验）" Margin="0,16,0,0" />
 

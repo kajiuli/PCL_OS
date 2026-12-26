@@ -242,9 +242,9 @@ Friend Module ModSign
                     RunInUi(Sub() Hint("正在改版本号 → " & Opt.NewVersion, HintType.Blue))
                     Result = PatchVersion(SignTarget, Opt.NewVersion)
                 End If
-                If Result = "" AndAlso Opt.BuiltinSyncCode <> "" Then
+                If Result = "" AndAlso Opt.BuiltinSyncCodes.Count > 0 Then
                     RunInUi(Sub() Hint("正在写入内置同步码", HintType.Blue))
-                    Result = WriteBuiltinSyncCode(SignTarget, Opt.BuiltinSyncCode)
+                    Result = WriteBuiltinSyncCodes(SignTarget, Opt.BuiltinSyncCodes)
                 End If
                 '防篡改指纹放到签名之后写：指纹在证书表后面，追加它不会破坏签名；
                 '而且它盖的是“签名后的整份文件”，不会再出现签完自己就判不一致的情况
@@ -269,7 +269,7 @@ Friend Module ModSign
                                 Tip &= "，" & LastSignNote
                             End If
                             If Opt.Obfuscate Then Tip &= "，已加密混淆"
-                            If Opt.BuiltinSyncCode <> "" Then Tip &= "，已内置同步码"
+                            If Opt.BuiltinSyncCodes.Count > 0 Then Tip &= "，已内置 " & Opt.BuiltinSyncCodes.Count & " 个同步码"
                             Tip &= "）"
                             If IsCopy Then Tip &= "，原文件未改动"
                             Hint(Tip, HintType.Green)
@@ -624,19 +624,24 @@ Friend Module ModSign
     End Function
 
     '===== 内置同步码 =====
-    '把同步码写进 exe 尾部，让玩家拿到启动器就能同步、不用再问服主要码。
-    '块结构：magic(13) + 4 字节长度 + UTF-8 码。必须在签名之前写，签名会把它一起保护起来；
-    '签完名证书表和防篡改指纹会追加在它后面，所以读的时候要往文件尾部扫。
+    '把同步码写进 exe 尾部，让玩家拿到启动器就能同步、不用再问服主要码。可以写多个（一行一个），
+    '玩家自己添加的码不在这里，那些归玩家自己管。
+    '块结构：magic(13) + 4 字节长度 + UTF-8 文本（每行一个码）。
+    '必须在签名之前写，签名会把它一起保护起来；签完名证书表和防篡改指纹会追加在它后面。
     Friend Const BuiltinSyncMagic As String = "PCLOS-SYNC-v1"
-    Private Const BuiltinSyncMaxLength As Integer = 256
+    Private Const BuiltinSyncMaxLength As Integer = 4096
 
     ''' <summary>把同步码写进 exe（签名之前调用）。已经有旧的会先截掉再写。返回空串表示成功。</summary>
-    Friend Function WriteBuiltinSyncCode(Target As String, Code As String) As String
+    Friend Function WriteBuiltinSyncCodes(Target As String, Codes As List(Of String)) As String
         Try
-            Dim Value As String = If(Code, "").Trim()
-            If Value = "" Then Return ""
-            Dim Payload As Byte() = Text.Encoding.UTF8.GetBytes(Value)
-            If Payload.Length > BuiltinSyncMaxLength Then Return "内置同步码太长，最多 256 字节"
+            Dim Clean As New List(Of String)
+            For Each Code As String In Codes
+                Dim Value As String = If(Code, "").Trim()
+                If Value <> "" AndAlso Not Clean.Contains(Value) Then Clean.Add(Value)
+            Next
+            If Clean.Count = 0 Then Return ""
+            Dim Payload As Byte() = Text.Encoding.UTF8.GetBytes(String.Join(vbLf, Clean))
+            If Payload.Length > BuiltinSyncMaxLength Then Return "内置同步码太多了，写进 exe 的内容超过 4096 字节"
             Dim Data As Byte() = IO.File.ReadAllBytes(Target)
             '旧签名先剥掉，否则它会夹在新块后面
             Data = StripCertificateTable(Data)
@@ -675,13 +680,14 @@ Friend Module ModSign
         Return Start
     End Function
 
-    ''' <summary>从 exe 里读内置同步码；没有返回空字符串。</summary>
-    Friend Function ReadBuiltinSyncCode(ExePath As String) As String
+    ''' <summary>从 exe 里读内置同步码（可能有多个）；没有返回空列表。</summary>
+    Friend Function ReadBuiltinSyncCodes(ExePath As String) As List(Of String)
+        Dim Result As New List(Of String)
         Try
-            If String.IsNullOrWhiteSpace(ExePath) OrElse Not IO.File.Exists(ExePath) Then Return ""
+            If String.IsNullOrWhiteSpace(ExePath) OrElse Not IO.File.Exists(ExePath) Then Return Result
             Dim Data As Byte() = IO.File.ReadAllBytes(ExePath)
             Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(BuiltinSyncMagic)
-            Dim ScanFrom As Integer = Math.Max(0, Data.Length - 8192)
+            Dim ScanFrom As Integer = Math.Max(0, Data.Length - 16384)
             Dim Last As Integer = Data.Length - Magic.Length - 4
             For i = Last To ScanFrom Step -1
                 Dim Matched As Boolean = True
@@ -694,13 +700,18 @@ Friend Module ModSign
                 If Matched Then
                     Dim Length As Integer = BitConverter.ToInt32(Data, i + Magic.Length)
                     If Length > 0 AndAlso Length <= BuiltinSyncMaxLength AndAlso i + Magic.Length + 4 + Length <= Data.Length Then
-                        Return Text.Encoding.UTF8.GetString(Data, i + Magic.Length + 4, Length).Trim()
+                        Dim Payload As String = Text.Encoding.UTF8.GetString(Data, i + Magic.Length + 4, Length)
+                        For Each Line As String In Payload.Split(New Char() {ChrW(10), ChrW(13)}, StringSplitOptions.RemoveEmptyEntries)
+                            Dim Code As String = Line.Trim()
+                            If Code <> "" AndAlso Not Result.Contains(Code) Then Result.Add(Code)
+                        Next
+                        Return Result
                     End If
                 End If
             Next
-            Return ""
+            Return Result
         Catch
-            Return ""
+            Return Result
         End Try
     End Function
 

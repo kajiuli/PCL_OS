@@ -174,33 +174,44 @@ Public Module ModIotaSync
 
     '启动器里内置了同步码的话，每次启动都按服务端给的列表对一次账：
     '一个码可能管着好几台服务器，服务端新开一台这里就自动多一个源，撤掉的自动摘掉。
+    '对账只管“码属于内置集合”的那些源，玩家自己添加的源一律不碰。
     '整个过程在后台线程跑，失败（没网、码失效）就保留本地配置，下次启动再对。
     Public Sub EnsureBuiltinSyncSource()
         Try
-            Dim Code As String = ReadBuiltinSyncCode(SelfExePath())
-            If Code = "" Then Return
-            Dim Info = IotaRequest(Code, "source")
-            Dim Wanted As New List(Of KeyValuePair(Of Integer, String))
-            If Info("global") IsNot Nothing AndAlso CBool(Info("global")) AndAlso TypeOf Info("instances") Is JArray Then
-                For Each Item In DirectCast(Info("instances"), JArray).OfType(Of JObject)()
-                    Dim Id As Integer = CInt(Item("instanceId"))
-                    Wanted.Add(New KeyValuePair(Of Integer, String)(Id, If(Item("instanceName")?.ToString(), "服务器 " & Id)))
-                Next
-            Else
-                If Info("instanceId") Is Nothing Then Return
-                Dim Id As Integer = CInt(Info("instanceId"))
-                Wanted.Add(New KeyValuePair(Of Integer, String)(Id, If(Info("instanceName")?.ToString(), "服务器 " & Id)))
-            End If
-            If Wanted.Count = 0 Then Return
+            Dim Codes As List(Of String) = ReadBuiltinSyncCodes(SelfExePath())
+            If Codes.Count = 0 Then Return
+            Dim Wanted As New List(Of Tuple(Of String, Integer, String))
+            Dim Managed As New List(Of String)
+            For Each Code As String In Codes
+                Try
+                    Dim Info = IotaRequest(Code, "source")
+                    Managed.Add(Code)
+                    If Info("global") IsNot Nothing AndAlso CBool(Info("global")) AndAlso TypeOf Info("instances") Is JArray Then
+                        For Each Item In DirectCast(Info("instances"), JArray).OfType(Of JObject)()
+                            Dim Id As Integer = CInt(Item("instanceId"))
+                            Wanted.Add(Tuple.Create(Code, Id, If(Item("instanceName")?.ToString(), "服务器 " & Id)))
+                        Next
+                    ElseIf Info("instanceId") IsNot Nothing Then
+                        Dim Id As Integer = CInt(Info("instanceId"))
+                        Wanted.Add(Tuple.Create(Code, Id, If(Info("instanceName")?.ToString(), "服务器 " & Id)))
+                    End If
+                Catch ex As Exception
+                    '单个码失效不影响其他码；这个码的本地源也原样留着
+                    Logger.Warn(ex, "内置同步码查询失败（第 " & (Managed.Count + 1) & " 个）")
+                End Try
+            Next
+            If Managed.Count = 0 Then Return
 
             Dim Sources = LoadSources()
             Dim Changed As Boolean = False
-            '1) 服务端已经不给的实例：本地同码的源摘掉
+            '1) 服务端已经不给的实例：本地同码的源摘掉（自己加的码不在此列）
             For i = Sources.Count - 1 To 0 Step -1
                 Dim Existing = TryCast(Sources(i), JObject)
-                If Existing Is Nothing OrElse Not String.Equals(Existing("code")?.ToString(), Code, StringComparison.Ordinal) Then Continue For
+                If Existing Is Nothing Then Continue For
+                Dim ExistingCode As String = If(Existing("code")?.ToString(), "")
+                If Not Managed.Contains(ExistingCode) Then Continue For
                 Dim ExistingId As Integer = If(Existing("instanceId") Is Nothing, -1, CInt(Existing("instanceId")))
-                If Not Wanted.Any(Function(Item) Item.Key = ExistingId) Then
+                If Not Wanted.Any(Function(Item) Item.Item1 = ExistingCode AndAlso Item.Item2 = ExistingId) Then
                     Sources.RemoveAt(i)
                     Changed = True
                 End If
@@ -209,22 +220,22 @@ Public Module ModIotaSync
             For Each Target In Wanted
                 Dim Found As JObject = Nothing
                 For Each Item In Sources.OfType(Of JObject)()
-                    If String.Equals(Item("code")?.ToString(), Code, StringComparison.Ordinal) AndAlso
-                       Item("instanceId") IsNot Nothing AndAlso CInt(Item("instanceId")) = Target.Key Then
+                    If String.Equals(Item("code")?.ToString(), Target.Item1, StringComparison.Ordinal) AndAlso
+                       Item("instanceId") IsNot Nothing AndAlso CInt(Item("instanceId")) = Target.Item2 Then
                         Found = Item
                         Exit For
                     End If
                 Next
                 If Found Is Nothing Then
                     Sources.Add(New JObject From {
-                        {"code", Code}, {"instanceId", Target.Key},
-                        {"instanceName", Target.Value}, {"optional", New JObject()}, {"ignored", New JArray()},
+                        {"code", Target.Item1}, {"instanceId", Target.Item2},
+                        {"instanceName", Target.Item3}, {"optional", New JObject()}, {"ignored", New JArray()},
                         {"instancePath", JValue.CreateNull()}, {"lastReleaseId", ""}, {"lastStatus", ""},
                         {"lastCheckedAt", ""}, {"lastSyncedAt", ""},
                         {"builtin", True}})
                     Changed = True
-                ElseIf Found("instanceName")?.ToString() <> Target.Value Then
-                    Found("instanceName") = Target.Value
+                ElseIf Found("instanceName")?.ToString() <> Target.Item3 Then
+                    Found("instanceName") = Target.Item3
                     Found("builtin") = True
                     Changed = True
                 ElseIf Found("builtin") Is Nothing Then
