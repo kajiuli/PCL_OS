@@ -14,6 +14,8 @@ Public Class MySignOptions
     Public Property ObfAntiDebug As Boolean
     Public Property AntiTamper As Boolean
     Public Property ExportHash As Boolean
+    '内置同步码：写进 exe，玩家打开启动器就能直接同步，不用再问服主要码
+    Public Property BuiltinSyncCode As String = ""
 
     Public Sub New(Optional defaultVersion As String = "")
         InitializeComponent()
@@ -25,10 +27,14 @@ Public Class MySignOptions
         ChkResources.Checked = True
         AddHandler ChkVersion.Change, AddressOf ChkVersion_Changed
         AddHandler ChkObfuscate.Change, AddressOf ChkObfuscate_Changed
+        AddHandler ChkBuiltinSync.Change,
+            Sub(Sender As Object, User As Boolean) TxtBuiltinSync.IsEnabled = ChkBuiltinSync.Checked
         AddHandler BtnOk.Click, AddressOf BtnOk_Click
         AddHandler BtnCancel.Click, AddressOf BtnCancel_Click
         '改了输入就把上一次的错误提示撤掉，否则红字一直挂着像没生效
         AddHandler TxtVersion.TextChanged,
+            Sub(Sender As Object, E As System.Windows.Controls.TextChangedEventArgs) TxtError.Visibility = System.Windows.Visibility.Collapsed
+        AddHandler TxtBuiltinSync.TextChanged,
             Sub(Sender As Object, E As System.Windows.Controls.TextChangedEventArgs) TxtError.Visibility = System.Windows.Visibility.Collapsed
         AddHandler ChkVersion.Change,
             Sub(Sender As Object, User As Boolean) TxtError.Visibility = System.Windows.Visibility.Collapsed
@@ -54,6 +60,7 @@ Public Class MySignOptions
     Private Sub SyncOptionState()
         TxtVersion.IsEnabled = ChkVersion.Checked
         PanObf.IsEnabled = ChkObfuscate.Checked
+        TxtBuiltinSync.IsEnabled = ChkBuiltinSync.Checked
     End Sub
 
     '记住上次勾了什么，下次打开直接沿用，省得每次重选
@@ -80,6 +87,14 @@ Public Class MySignOptions
             ChkAntiDebug.Checked = ReadIni(Ini, "AntiDebug", "0") = "1"
             ChkAntiTamper.Checked = ReadIni(Ini, "AntiTamper", "0") = "1"
             ChkExportHash.Checked = ReadIni(Ini, "ExportHash", "0") = "1"
+            '内置同步码本身也记下来：签同一个启动器要反复填同一个码，记着省事
+            Dim SavedSync As String = ReadIni(Ini, "BuiltinSync", "")
+            If SavedSync <> "" Then
+                TxtBuiltinSync.Text = SavedSync
+                ChkBuiltinSync.Checked = True
+            Else
+                ChkBuiltinSync.Checked = ReadIni(Ini, "BuiltinSyncOn", "0") = "1"
+            End If
         Catch ex As Exception
             Logger.Warn(ex, "读取签名选项失败")
         End Try
@@ -96,6 +111,8 @@ Public Class MySignOptions
             WriteIni(Ini, "AntiDebug", If(ChkAntiDebug.Checked, "1", "0"))
             WriteIni(Ini, "AntiTamper", If(ChkAntiTamper.Checked, "1", "0"))
             WriteIni(Ini, "ExportHash", If(ChkExportHash.Checked, "1", "0"))
+            WriteIni(Ini, "BuiltinSyncOn", If(ChkBuiltinSync.Checked, "1", "0"))
+            WriteIni(Ini, "BuiltinSync", If(TxtBuiltinSync.Text, "").Trim())
         Catch ex As Exception
             Logger.Warn(ex, "保存签名选项失败")
         End Try
@@ -146,6 +163,25 @@ Public Class MySignOptions
         ObfAntiDebug = ChkAntiDebug.Checked
         AntiTamper = ChkAntiTamper.Checked
         ExportHash = ChkExportHash.Checked
+        BuiltinSyncCode = ""
+        If ChkBuiltinSync.Checked Then
+            Dim Code As String = If(TxtBuiltinSync.Text, "").Trim()
+            If Code = "" Then
+                ShowError("勾了内置同步码，但输入框是空的。")
+                Return
+            End If
+            If Code.Length > 256 Then
+                ShowError("内置同步码太长了，最多 256 个字符。")
+                Return
+            End If
+            For Each C As Char In Code
+                If Char.IsWhiteSpace(C) Then
+                    ShowError("内置同步码里不能有空格或换行。")
+                    Return
+                End If
+            Next
+            BuiltinSyncCode = Code
+        End If
         If Obfuscate AndAlso Not (ObfConstants OrElse ObfCtrlFlow OrElse ObfResources OrElse ObfAntiDebug) Then
             ShowError("勾了加密，但一项都没选，至少要选一项。")
             Return

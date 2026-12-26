@@ -406,6 +406,7 @@ Public Module ModIotaUI
     Public Function IotaSourceInfoText(source As JObject) As String
         Dim parts As New List(Of String)
         parts.Add("实例 #" & If(source("instanceId")?.ToString(), "?"))
+        If source("builtin") IsNot Nothing AndAlso CBool(source("builtin")) Then parts.Add("来自启动器内置")
         Dim path = ""
         Try
             path = ResolveInstancePath(source)

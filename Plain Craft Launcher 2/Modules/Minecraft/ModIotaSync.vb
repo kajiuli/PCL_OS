@@ -170,6 +170,89 @@ Public Module ModIotaSync
         ClearManifestCache()
     End Sub
 
+#Region "内置同步码"
+
+    '启动器里内置了同步码的话，每次启动都按服务端给的列表对一次账：
+    '一个码可能管着好几台服务器，服务端新开一台这里就自动多一个源，撤掉的自动摘掉。
+    '整个过程在后台线程跑，失败（没网、码失效）就保留本地配置，下次启动再对。
+    Public Sub EnsureBuiltinSyncSource()
+        Try
+            Dim Code As String = ReadBuiltinSyncCode(SelfExePath())
+            If Code = "" Then Return
+            Dim Info = IotaRequest(Code, "source")
+            Dim Wanted As New List(Of KeyValuePair(Of Integer, String))
+            If Info("global") IsNot Nothing AndAlso CBool(Info("global")) AndAlso TypeOf Info("instances") Is JArray Then
+                For Each Item In DirectCast(Info("instances"), JArray).OfType(Of JObject)()
+                    Dim Id As Integer = CInt(Item("instanceId"))
+                    Wanted.Add(New KeyValuePair(Of Integer, String)(Id, If(Item("instanceName")?.ToString(), "服务器 " & Id)))
+                Next
+            Else
+                If Info("instanceId") Is Nothing Then Return
+                Dim Id As Integer = CInt(Info("instanceId"))
+                Wanted.Add(New KeyValuePair(Of Integer, String)(Id, If(Info("instanceName")?.ToString(), "服务器 " & Id)))
+            End If
+            If Wanted.Count = 0 Then Return
+
+            Dim Sources = LoadSources()
+            Dim Changed As Boolean = False
+            '1) 服务端已经不给的实例：本地同码的源摘掉
+            For i = Sources.Count - 1 To 0 Step -1
+                Dim Existing = TryCast(Sources(i), JObject)
+                If Existing Is Nothing OrElse Not String.Equals(Existing("code")?.ToString(), Code, StringComparison.Ordinal) Then Continue For
+                Dim ExistingId As Integer = If(Existing("instanceId") Is Nothing, -1, CInt(Existing("instanceId")))
+                If Not Wanted.Any(Function(Item) Item.Key = ExistingId) Then
+                    Sources.RemoveAt(i)
+                    Changed = True
+                End If
+            Next
+            '2) 服务端给出来的实例：没有就加，名字变了就改
+            For Each Target In Wanted
+                Dim Found As JObject = Nothing
+                For Each Item In Sources.OfType(Of JObject)()
+                    If String.Equals(Item("code")?.ToString(), Code, StringComparison.Ordinal) AndAlso
+                       Item("instanceId") IsNot Nothing AndAlso CInt(Item("instanceId")) = Target.Key Then
+                        Found = Item
+                        Exit For
+                    End If
+                Next
+                If Found Is Nothing Then
+                    Sources.Add(New JObject From {
+                        {"code", Code}, {"instanceId", Target.Key},
+                        {"instanceName", Target.Value}, {"optional", New JObject()}, {"ignored", New JArray()},
+                        {"instancePath", JValue.CreateNull()}, {"lastReleaseId", ""}, {"lastStatus", ""},
+                        {"lastCheckedAt", ""}, {"lastSyncedAt", ""},
+                        {"builtin", True}})
+                    Changed = True
+                ElseIf Found("instanceName")?.ToString() <> Target.Value Then
+                    Found("instanceName") = Target.Value
+                    Found("builtin") = True
+                    Changed = True
+                ElseIf Found("builtin") Is Nothing Then
+                    Found("builtin") = True
+                    Changed = True
+                End If
+            Next
+            If Not Changed Then Return
+            SaveSources(Sources)
+            ClearManifestCache()
+            Logger.Info("已按内置同步码更新同步源列表")
+            '同步页开着才刷新；没开的话玩家进去时自己会读配置
+            If FrmIota IsNot Nothing Then RunInUi(Sub() IotaRefreshAll())
+        Catch ex As Exception
+            Logger.Warn(ex, "按内置同步码更新同步源失败")
+        End Try
+    End Sub
+
+    Private Function SelfExePath() As String
+        Try
+            Return Process.GetCurrentProcess().MainModule.FileName
+        Catch
+            Return ""
+        End Try
+    End Function
+
+#End Region
+
     ''' <summary>保存单个同步源上的某个属性（用于 instancePath、lastStatus 等）。</summary>
     Public Sub SaveSourceProperty(source As JObject, name As String, value As JToken)
         If source Is Nothing Then Return

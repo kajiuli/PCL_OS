@@ -242,7 +242,10 @@ Friend Module ModSign
                     RunInUi(Sub() Hint("正在改版本号 → " & Opt.NewVersion, HintType.Blue))
                     Result = PatchVersion(SignTarget, Opt.NewVersion)
                 End If
-                '防篡改指纹不在这里写：它要盖住签名后的整份文件，见下面签名之后那一步
+                If Result = "" AndAlso Opt.BuiltinSyncCode <> "" Then
+                    RunInUi(Sub() Hint("正在写入内置同步码", HintType.Blue))
+                    Result = WriteBuiltinSyncCode(SignTarget, Opt.BuiltinSyncCode)
+                End If
                 '防篡改指纹放到签名之后写：指纹在证书表后面，追加它不会破坏签名；
                 '而且它盖的是“签名后的整份文件”，不会再出现签完自己就判不一致的情况
                 If Result = "" Then
@@ -266,6 +269,7 @@ Friend Module ModSign
                                 Tip &= "，" & LastSignNote
                             End If
                             If Opt.Obfuscate Then Tip &= "，已加密混淆"
+                            If Opt.BuiltinSyncCode <> "" Then Tip &= "，已内置同步码"
                             Tip &= "）"
                             If IsCopy Then Tip &= "，原文件未改动"
                             Hint(Tip, HintType.Green)
@@ -616,6 +620,87 @@ Friend Module ModSign
                 If IO.Directory.Exists(WorkDir) Then IO.Directory.Delete(WorkDir, True)
             Catch
             End Try
+        End Try
+    End Function
+
+    '===== 内置同步码 =====
+    '把同步码写进 exe 尾部，让玩家拿到启动器就能同步、不用再问服主要码。
+    '块结构：magic(13) + 4 字节长度 + UTF-8 码。必须在签名之前写，签名会把它一起保护起来；
+    '签完名证书表和防篡改指纹会追加在它后面，所以读的时候要往文件尾部扫。
+    Friend Const BuiltinSyncMagic As String = "PCLOS-SYNC-v1"
+    Private Const BuiltinSyncMaxLength As Integer = 256
+
+    ''' <summary>把同步码写进 exe（签名之前调用）。已经有旧的会先截掉再写。返回空串表示成功。</summary>
+    Friend Function WriteBuiltinSyncCode(Target As String, Code As String) As String
+        Try
+            Dim Value As String = If(Code, "").Trim()
+            If Value = "" Then Return ""
+            Dim Payload As Byte() = Text.Encoding.UTF8.GetBytes(Value)
+            If Payload.Length > BuiltinSyncMaxLength Then Return "内置同步码太长，最多 256 字节"
+            Dim Data As Byte() = IO.File.ReadAllBytes(Target)
+            '旧签名先剥掉，否则它会夹在新块后面
+            Data = StripCertificateTable(Data)
+            '旧的同步码块（之前签过的话）也截掉，别越叠越多
+            Dim Existing As Integer = FindBuiltinSyncBlock(Data)
+            If Existing >= 0 Then
+                Dim Trimmed(Existing - 1) As Byte
+                Array.Copy(Data, Trimmed, Existing)
+                Data = Trimmed
+            End If
+            Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(BuiltinSyncMagic)
+            Dim LengthBytes As Byte() = BitConverter.GetBytes(Payload.Length)
+            Using Stream As New IO.FileStream(Target, IO.FileMode.Create, IO.FileAccess.Write)
+                Stream.Write(Data, 0, Data.Length)
+                Stream.Write(Magic, 0, Magic.Length)
+                Stream.Write(LengthBytes, 0, LengthBytes.Length)
+                Stream.Write(Payload, 0, Payload.Length)
+            End Using
+            Return ""
+        Catch ex As Exception
+            Return "写入内置同步码失败：" & ex.Message
+        End Try
+    End Function
+
+    ''' <summary>块正好贴在数据末尾（还没签名）时返回它的起点，否则 -1。</summary>
+    Private Function FindBuiltinSyncBlock(Data As Byte()) As Integer
+        Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(BuiltinSyncMagic)
+        If Data.Length < Magic.Length + 5 Then Return -1
+        Dim Start As Integer = Data.Length - Magic.Length - 4
+        For k = 0 To Magic.Length - 1
+            If Data(Start + k) <> Magic(k) Then Return -1
+        Next
+        Dim Length As Integer = BitConverter.ToInt32(Data, Start + Magic.Length)
+        If Length <= 0 OrElse Length > BuiltinSyncMaxLength Then Return -1
+        If Start + Magic.Length + 4 + Length <> Data.Length Then Return -1
+        Return Start
+    End Function
+
+    ''' <summary>从 exe 里读内置同步码；没有返回空字符串。</summary>
+    Friend Function ReadBuiltinSyncCode(ExePath As String) As String
+        Try
+            If String.IsNullOrWhiteSpace(ExePath) OrElse Not IO.File.Exists(ExePath) Then Return ""
+            Dim Data As Byte() = IO.File.ReadAllBytes(ExePath)
+            Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(BuiltinSyncMagic)
+            Dim ScanFrom As Integer = Math.Max(0, Data.Length - 8192)
+            Dim Last As Integer = Data.Length - Magic.Length - 4
+            For i = Last To ScanFrom Step -1
+                Dim Matched As Boolean = True
+                For k = 0 To Magic.Length - 1
+                    If Data(i + k) <> Magic(k) Then
+                        Matched = False
+                        Exit For
+                    End If
+                Next
+                If Matched Then
+                    Dim Length As Integer = BitConverter.ToInt32(Data, i + Magic.Length)
+                    If Length > 0 AndAlso Length <= BuiltinSyncMaxLength AndAlso i + Magic.Length + 4 + Length <= Data.Length Then
+                        Return Text.Encoding.UTF8.GetString(Data, i + Magic.Length + 4, Length).Trim()
+                    End If
+                End If
+            Next
+            Return ""
+        Catch
+            Return ""
         End Try
     End Function
 

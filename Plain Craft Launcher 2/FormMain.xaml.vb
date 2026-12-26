@@ -315,6 +315,8 @@ Public Class FormMain
         ModAfdian.MarkActiveToday()
         Handle = New WindowInteropHelper(Me).Handle
         RunInNewThread(AddressOf CheckIotaLauncherUpdate, "Iota Launcher Update")
+        '启动器里内置了同步码的话，后台把对应同步源加进来，玩家不用自己问码
+        RunInNewThread(AddressOf ModIotaSync.EnsureBuiltinSyncSource, "Iota Builtin Source")
         '读取设置
         UpdateBackgroundAndTitleBar()
         PageSetupUI.HiddenRefresh()
