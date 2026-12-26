@@ -20,11 +20,26 @@ Public Module ModBase
     End Function
     Public Const CommitHash As String = "" 'Commit Hash，由 GitHub Workflow 自动替换
     Public Const BuildTag As String = "" '构建用途标记："" = 正式发布，test = 测试包，debug = 自用调试包（由 Workflow 替换）
+    '版本码：从头算，跟着文件版本走。
+    '签名工具改版本号只动 PE 版本资源，如果版本码还写死在这里，改出来的 0.0.7 在
+    '服务端最低版本判断里仍然是 0.0.6，检查更新也永远不认为自己变新了。
+    Public ReadOnly VersionCode As Integer = GetSelfVersionCode()
+    Private Function GetSelfVersionCode() As Integer
+        Try
+            Dim Parsed As Version = Nothing
+            If Version.TryParse(GetSelfVersionName(), Parsed) Then
+                '沿用既有约定：0.0.6 记作 1006（1000 + 第三段），服务端的 MinVersionCode 就是这套
+                If Parsed.Major = 0 AndAlso Parsed.Minor = 0 Then Return 1000 + Math.Max(Parsed.Build, 0)
+                Return Parsed.Major * 1000 + Parsed.Minor * 100 + Math.Max(Parsed.Build, 0)
+            End If
+        Catch
+        End Try
 #If RELEASE Then
-    Public Const VersionCode As Integer = 1006 '正式版
+        Return 1006 '正式版兜底
 #Else
-    Public Const VersionCode As Integer = 1001 '快照版
+        Return 1001 '快照版兜底
 #End If
+    End Function
 
     '版本信息：只有测试包和自用调试包才显示短哈希，正式发布只显示 0.0.3 这样的版本号
     Public ReadOnly Property VersionDisplay As String

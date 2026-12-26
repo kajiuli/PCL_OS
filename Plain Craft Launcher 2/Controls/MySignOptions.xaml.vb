@@ -10,7 +10,7 @@ Public Class MySignOptions
     Public Property Obfuscate As Boolean
     Public Property ObfConstants As Boolean = True
     Public Property ObfCtrlFlow As Boolean = True
-    Public Property ObfResources As Boolean = True
+    Public Property ObfResources As Boolean
     Public Property ObfAntiDebug As Boolean
     Public Property AntiTamper As Boolean
     Public Property ExportHash As Boolean
@@ -20,11 +20,12 @@ Public Class MySignOptions
     Public Sub New(Optional defaultVersion As String = "")
         InitializeComponent()
         TxtVersion.Text = defaultVersion
-        '默认值：加密和三项子保护一起打开，第一次用的人打开就是这套
+        '默认值：只勾常量加密。控制流和资源加密对 WPF 有风险（资源加密会把 BAML 改名加密，
+        '某些页面可能点进去才崩，启动时不报错），要用的人自己勾
         ChkObfuscate.Checked = True
         ChkConstants.Checked = True
         ChkCtrlFlow.Checked = True
-        ChkResources.Checked = True
+        ChkResources.Checked = False
         AddHandler ChkVersion.Change, AddressOf ChkVersion_Changed
         AddHandler ChkObfuscate.Change, AddressOf ChkObfuscate_Changed
         AddHandler ChkBuiltinSync.Change,
@@ -43,6 +44,12 @@ Public Class MySignOptions
         '确保窗口显示时抢到输入焦点
         AddHandler Me.Loaded,
             Sub()
+                Try
+                    '内容比屏幕还高时（小屏、150% 缩放）限高并靠滚动条，否则底部按钮会被顶出屏幕
+                    Dim Area As Double = System.Windows.SystemParameters.WorkArea.Height
+                    If Area > 200 Then MaxHeight = Area - 40
+                Catch
+                End Try
                 Try
                     Activate()
                     Focus()
@@ -83,18 +90,18 @@ Public Class MySignOptions
             ChkObfuscate.Checked = ReadIni(Ini, "Obfuscate", "1") = "1"
             ChkConstants.Checked = ReadIni(Ini, "Constants", "1") = "1"
             ChkCtrlFlow.Checked = ReadIni(Ini, "CtrlFlow", "1") = "1"
-            ChkResources.Checked = ReadIni(Ini, "Resources", "1") = "1"
+            ChkResources.Checked = ReadIni(Ini, "Resources", "0") = "1"
             ChkAntiDebug.Checked = ReadIni(Ini, "AntiDebug", "0") = "1"
             ChkAntiTamper.Checked = ReadIni(Ini, "AntiTamper", "0") = "1"
             ChkExportHash.Checked = ReadIni(Ini, "ExportHash", "0") = "1"
             '内置同步码本身也记下来：签同一个启动器要反复填同样的码，记着省事
             Dim SavedSync As String = ReadIni(Ini, "BuiltinSync", "")
             If SavedSync <> "" Then
-                TxtBuiltinSync.Text = String.Join(vbCrLf, SavedSync.Split("|"c, StringSplitOptions.RemoveEmptyEntries))
-                ChkBuiltinSync.Checked = True
-            Else
-                ChkBuiltinSync.Checked = ReadIni(Ini, "BuiltinSyncOn", "0") = "1"
+                'Split(Char, StringSplitOptions) 在 .NET Framework 里没有这个重载，必须传数组
+                TxtBuiltinSync.Text = String.Join(vbCrLf, SavedSync.Split(New Char() {"|"c}, StringSplitOptions.RemoveEmptyEntries))
             End If
+            '勾不勾选单独记：码留着不代表这次要用，强行勾上会让用户关了下次又被打开
+            ChkBuiltinSync.Checked = ReadIni(Ini, "BuiltinSyncOn", "0") = "1"
         Catch ex As Exception
             Logger.Warn(ex, "读取签名选项失败")
         End Try
@@ -112,7 +119,14 @@ Public Class MySignOptions
             WriteIni(Ini, "AntiTamper", If(ChkAntiTamper.Checked, "1", "0"))
             WriteIni(Ini, "ExportHash", If(ChkExportHash.Checked, "1", "0"))
             WriteIni(Ini, "BuiltinSyncOn", If(ChkBuiltinSync.Checked, "1", "0"))
-            WriteIni(Ini, "BuiltinSync", If(TxtBuiltinSync.Text, "").Trim())
+            '多码必须先拼成一行：WriteIni 会把值里的换行直接删掉，多行原样塞进去就粘成一串废码
+            Dim SavedCodes As New List(Of String)
+            For Each Part As String In If(TxtBuiltinSync.Text, "").Split(
+                New Char() {ChrW(10), ChrW(13), ","c, ";"c, " "c, ChrW(9)}, StringSplitOptions.RemoveEmptyEntries)
+                Dim Code As String = Part.Trim()
+                If Code <> "" AndAlso Not SavedCodes.Contains(Code) Then SavedCodes.Add(Code)
+            Next
+            WriteIni(Ini, "BuiltinSync", String.Join("|", SavedCodes.ToArray()))
         Catch ex As Exception
             Logger.Warn(ex, "保存签名选项失败")
         End Try

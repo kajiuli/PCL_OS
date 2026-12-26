@@ -10,6 +10,7 @@
         <Border.Effect>
             <DropShadowEffect Color="#FF000000" BlurRadius="20" ShadowDepth="4" RenderingBias="Performance" Opacity="0.35" />
         </Border.Effect>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="22,20,22,18">
             <TextBlock FontSize="19" Foreground="{DynamicResource ColorBrushGray1}" Text="签名选项" />
             <Rectangle Height="2" Margin="0,8,0,0" Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Left" Width="64" />
@@ -27,7 +28,7 @@
                            Text="第一次勾选加密会联网下载 ConfuserEx（约 2 MB），之后走本地缓存。" />
             </StackPanel>
 
-            <my:MyCheckBox x:Name="ChkAntiTamper" Text="防篡改（写入文件指纹，签名前生效，和签名兼容）" Margin="0,16,0,0" />
+            <my:MyCheckBox x:Name="ChkAntiTamper" Text="防篡改（写入文件指纹，签名完成后写入，与签名兼容）" Margin="0,16,0,0" />
 
             <my:MyCheckBox x:Name="ChkBuiltinSync" Text="内置同步码（写进启动器，玩家打开就能同步）" Margin="0,16,0,0" />
             <TextBox x:Name="TxtBuiltinSync" Margin="26,6,0,0" Height="64" IsEnabled="False"
@@ -46,5 +47,6 @@
                 <my:MyButton x:Name="BtnCancel" Text="取消" ColorType="Normal" Padding="13,0" MinWidth="100" Margin="12,0,0,0" />
             </StackPanel>
         </StackPanel>
+        </ScrollViewer>
     </Border>
 </Window>

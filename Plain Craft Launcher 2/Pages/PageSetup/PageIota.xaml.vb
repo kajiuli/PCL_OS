@@ -68,7 +68,13 @@ Public Class PageIota
 
     Private Sub BtnRemove_Click() Handles BtnRemove.Click
         If ModIotaUI.IotaSelectedIndex < 0 OrElse ModIotaUI.IotaSelectedIndex >= ModIotaUI.IotaSources.Count Then Return
-        Dim name = If(ModIotaUI.IotaSources(ModIotaUI.IotaSelectedIndex)("instanceName")?.ToString(), "该同步源")
+        Dim target = ModIotaUI.IotaSources(ModIotaUI.IotaSelectedIndex)
+        '内置源归服主，锁死不能移；玩家只能移除自己加的那些
+        If target("builtin") IsNot Nothing AndAlso CBool(target("builtin")) Then
+            MyMsgBox("这是启动器内置的同步源，不能被移除。", "移除同步源")
+            Return
+        End If
+        Dim name = If(target("instanceName")?.ToString(), "该同步源")
         If MyMsgBox($"确定要移除同步源 {name} 吗？{vbCrLf}已经同步的游戏文件不会被删除。",
                     "移除同步源", "移除", "取消") <> 1 Then Return
         RemoveSource(ModIotaUI.IotaSelectedIndex)

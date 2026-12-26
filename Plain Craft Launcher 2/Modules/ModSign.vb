@@ -296,31 +296,41 @@ Friend Module ModSign
         Dim Tool As String = FindSignTool()
         If Tool = "" Then Return "工具上没找到 signtool，这次没加时间戳（签名本身有效，只是证书过期后无法自证时间）"
         For Each Server As String In New String() {TimestampPrimary, TimestampBackup}
-            Try
-                Dim Info As New ProcessStartInfo(Tool, "timestamp /t " & Server & " """ & Target & """") With {
-                    .CreateNoWindow = True,
-                    .UseShellExecute = False,
-                    .RedirectStandardOutput = True,
-                    .RedirectStandardError = True
-                }
-                Using P As Process = Process.Start(Info)
-                    Dim OutTask As System.Threading.Tasks.Task(Of String) = P.StandardOutput.ReadToEndAsync()
-                    Dim ErrTask As System.Threading.Tasks.Task(Of String) = P.StandardError.ReadToEndAsync()
-                    If Not P.WaitForExit(60000) Then
-                        Try
-                            P.Kill()
-                        Catch
-                        End Try
-                        Continue For
-                    End If
-                    If P.ExitCode = 0 Then Return ""
-                    OutTask.Wait(2000)
-                    ErrTask.Wait(2000)
-                End Using
-            Catch
-            End Try
+            '先试传统 Authenticode 时间戳（/t），不行再试 RFC3161（/tr + /td），两类服务器都可能只认其中一种
+            If RunSignTool(Tool, "timestamp /t " & Server & " """ & Target & """") Then Return ""
+            If RunSignTool(Tool, "timestamp /tr " & Server & " /td sha256 """ & Target & """") Then Return ""
         Next
         Return "时间戳服务器连不上，这次没加时间戳（签名本身有效，只是证书过期后无法自证时间）"
+    End Function
+
+    ''' <summary>跑一次 signtool，返回是否成功（退出码 0）。</summary>
+    Private Function RunSignTool(Tool As String, Arguments As String) As Boolean
+        Try
+            Dim Info As New ProcessStartInfo(Tool, Arguments) With {
+                .CreateNoWindow = True,
+                .UseShellExecute = False,
+                .RedirectStandardOutput = True,
+                .RedirectStandardError = True
+            }
+            Using P As Process = Process.Start(Info)
+                '必须异步读，不然输出把管道写满会互相等死
+                Dim OutTask As System.Threading.Tasks.Task(Of String) = P.StandardOutput.ReadToEndAsync()
+                Dim ErrTask As System.Threading.Tasks.Task(Of String) = P.StandardError.ReadToEndAsync()
+                If Not P.WaitForExit(60000) Then
+                    Try
+                        P.Kill()
+                    Catch
+                    End Try
+                    Return False
+                End If
+                Dim Ok As Boolean = (P.ExitCode = 0)
+                OutTask.Wait(1000)
+                ErrTask.Wait(1000)
+                Return Ok
+            End Using
+        Catch
+            Return False
+        End Try
     End Function
 
     ''' <summary>找 signtool.exe：先看 PATH，再看 Windows SDK 的 bin 目录。</summary>
@@ -423,7 +433,7 @@ Friend Module ModSign
                 End If
             End While
             If Replaced = 0 Then Logger.Warn("版本字符串没在文件里找到，只改了固定版本信息")
-            IO.File.WriteAllBytes(Target, Data)
+            WriteAllBytesAtomic(Target, Data)
             Return ""
         Catch ex As Exception
             Return "改版本号失败：" & ex.Message
@@ -477,6 +487,13 @@ Friend Module ModSign
             If Downloaded Then Exit For
         Next
         If Not Downloaded Then Return ""
+        '目录里可能留着上次解压失败的一半文件，不清掉的话解压会因为同名文件直接报错，
+        '表现出来就是“下载下来了但一直说下载失败”
+        Try
+            If IO.Directory.Exists(Dir) Then IO.Directory.Delete(Dir, True)
+        Catch ex As Exception
+            Logger.Warn(ex, "清理 ConfuserEx 目录失败")
+        End Try
         Try
             IO.Directory.CreateDirectory(Dir)
             System.IO.Compression.ZipFile.ExtractToDirectory(ZipPath, Dir)
@@ -496,14 +513,42 @@ Friend Module ModSign
     ''' 把 exe 里内嵌的依赖 dll 倒到指定目录。
     ''' 单文件发布的启动器目录里没有 MeloongCore.dll 这些文件，ConfuserEx 却要按引用去找，
     ''' 缺一个就抛 AssemblyResolveException，所以混淆前先把它们摆出来。
+    ''' 先枚举内嵌资源、所有以 MZ 开头（PE 文件头）的都导出——不靠名字猜，资源改了前缀也能拿到；
+    ''' 一个都没枚举到时再按已知名字兜底。
     ''' </summary>
     Private Function DumpEmbeddedDlls(Dir As String) As Integer
+        Dim Count As Integer = 0
+        Try
+            Dim ResSet As System.Resources.ResourceSet = My.Resources.ResourceManager.GetResourceSet(System.Globalization.CultureInfo.InvariantCulture, True, True)
+            If ResSet IsNot Nothing Then
+                For Each Entry As System.Collections.DictionaryEntry In ResSet
+                    Try
+                        Dim Data As Byte() = TryCast(Entry.Value, Byte())
+                        If Data Is Nothing OrElse Data.Length < &H40 Then Continue For
+                        '大块资源（内嵌的 jar、运行时之类）也可能是 MZ 开头，别白拷几百 MB 到磁盘
+                        If Data.Length > 64 * 1024 * 1024 Then Continue For
+                        If Data(0) <> &H4D OrElse Data(1) <> &H5A Then Continue For
+                        '资源名可能带命名空间或子目录，只取文件名部分，不然写的时候路径不存在直接失败
+                        Dim Name As String = IO.Path.GetFileName(Entry.Key.ToString())
+                        If Name = "" Then Continue For
+                        If Not Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) Then Name &= ".dll"
+                        IO.File.WriteAllBytes(IO.Path.Combine(Dir, Name), Data)
+                        Count += 1
+                    Catch ex As Exception
+                        Logger.Warn(ex, "导出内嵌依赖失败")
+                    End Try
+                Next
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "枚举内嵌资源失败")
+        End Try
+        If Count > 0 Then Return Count
+        '兜底：按已知名字一个个取
         Dim Names As String() = {
             "MeloongCore", "MeloongCore.Wpf", "PCLCS", "Newtonsoft.Json",
             "NAudio", "Ookii.Dialogs.Wpf", "Imazen.WebP", "CacheCow.Common",
             "CacheCow.Client.FileStore", "CacheCow.Client", "ThrottleDebounce",
             "System.Net.Http.Formatting"}
-        Dim Count As Integer = 0
         For Each Name As String In Names
             Try
                 Dim Data As Byte() = TryCast(My.Resources.ResourceManager.GetObject(Name), Byte())
@@ -604,7 +649,8 @@ Friend Module ModSign
 
             Dim Produced As String = IO.Path.Combine(OutDir, IO.Path.GetFileName(Target))
             If Not IO.File.Exists(Produced) Then Return "ConfuserEx 跑完了但没产出文件"
-            IO.File.Copy(Produced, Target, True)
+            '覆盖写要原子：直接 Copy 覆盖时中途失败会把原 exe 截成半截，那个文件就废了
+            WriteAllBytesAtomic(Target, IO.File.ReadAllBytes(Produced))
             Return ""
         Catch ex As Exception
             Return "混淆失败：" & ex.Message
@@ -631,6 +677,25 @@ Friend Module ModSign
     Friend Const BuiltinSyncMagic As String = "PCLOS-SYNC-v1"
     Private Const BuiltinSyncMaxLength As Integer = 4096
 
+    ''' <summary>
+    ''' 原子地把整份内容写回 exe：先写同目录的临时文件，再替换。
+    ''' 直接用 FileMode.Create 往目标写，中途断电或被杀就会把 exe 截成半截，那个启动器再也起不来了。
+    ''' </summary>
+    Private Sub WriteAllBytesAtomic(Target As String, Data As Byte())
+        Dim Temp As String = Target & ".pcnew"
+        IO.File.WriteAllBytes(Temp, Data)
+        Try
+            IO.File.Replace(Temp, Target, Nothing)
+        Catch
+            '跨卷、只读之类退回到覆盖写；再失败就抛出去，原文件至少还是完整的
+            IO.File.Copy(Temp, Target, True)
+            Try
+                IO.File.Delete(Temp)
+            Catch
+            End Try
+        End Try
+    End Sub
+
     ''' <summary>把同步码写进 exe（签名之前调用）。已经有旧的会先截掉再写。返回空串表示成功。</summary>
     Friend Function WriteBuiltinSyncCodes(Target As String, Codes As List(Of String)) As String
         Try
@@ -643,7 +708,8 @@ Friend Module ModSign
             Dim Payload As Byte() = Text.Encoding.UTF8.GetBytes(String.Join(vbLf, Clean))
             If Payload.Length > BuiltinSyncMaxLength Then Return "内置同步码太多了，写进 exe 的内容超过 4096 字节"
             Dim Data As Byte() = IO.File.ReadAllBytes(Target)
-            '旧签名先剥掉，否则它会夹在新块后面
+            '旧指纹、旧签名都先剥掉，否则它们会夹在新块后面，反复重签文件只会越来越大
+            Data = StripTamperMark(Data)
             Data = StripCertificateTable(Data)
             '旧的同步码块（之前签过的话）也截掉，别越叠越多
             Dim Existing As Integer = FindBuiltinSyncBlock(Data)
@@ -654,12 +720,12 @@ Friend Module ModSign
             End If
             Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(BuiltinSyncMagic)
             Dim LengthBytes As Byte() = BitConverter.GetBytes(Payload.Length)
-            Using Stream As New IO.FileStream(Target, IO.FileMode.Create, IO.FileAccess.Write)
-                Stream.Write(Data, 0, Data.Length)
-                Stream.Write(Magic, 0, Magic.Length)
-                Stream.Write(LengthBytes, 0, LengthBytes.Length)
-                Stream.Write(Payload, 0, Payload.Length)
-            End Using
+            Dim Total(Data.Length + Magic.Length + 4 + Payload.Length - 1) As Byte
+            Array.Copy(Data, Total, Data.Length)
+            Array.Copy(Magic, 0, Total, Data.Length, Magic.Length)
+            Array.Copy(LengthBytes, 0, Total, Data.Length + Magic.Length, 4)
+            Array.Copy(Payload, 0, Total, Data.Length + Magic.Length + 4, Payload.Length)
+            WriteAllBytesAtomic(Target, Total)
             Return ""
         Catch ex As Exception
             Return "写入内置同步码失败：" & ex.Message
@@ -670,14 +736,25 @@ Friend Module ModSign
     Private Function FindBuiltinSyncBlock(Data As Byte()) As Integer
         Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(BuiltinSyncMagic)
         If Data.Length < Magic.Length + 5 Then Return -1
-        Dim Start As Integer = Data.Length - Magic.Length - 4
-        For k = 0 To Magic.Length - 1
-            If Data(Start + k) <> Magic(k) Then Return -1
+        '块结构是 [Magic][4 字节长度][内容]，整体贴在文件末尾。内容长度不固定，
+        '所以只能从后往前找 Magic，再用「起点 + 12 + 内容长度 正好等于文件末尾」确认。
+        '（原来直接按文件长度反推起点，等于假设内容长度是 0，永远找不到旧块，重签会越叠越多）
+        Dim MinStart As Integer = Math.Max(0, Data.Length - BuiltinSyncMaxLength - Magic.Length - 4)
+        For Start As Integer = Data.Length - Magic.Length - 4 To MinStart Step -1
+            If Start + Magic.Length + 4 > Data.Length Then Continue For
+            Dim Matched As Boolean = True
+            For k = 0 To Magic.Length - 1
+                If Data(Start + k) <> Magic(k) Then
+                    Matched = False
+                    Exit For
+                End If
+            Next
+            If Not Matched Then Continue For
+            Dim PayloadLength As Integer = BitConverter.ToInt32(Data, Start + Magic.Length)
+            If PayloadLength > 0 AndAlso PayloadLength <= BuiltinSyncMaxLength AndAlso
+               Start + Magic.Length + 4 + PayloadLength = Data.Length Then Return Start
         Next
-        Dim Length As Integer = BitConverter.ToInt32(Data, Start + Magic.Length)
-        If Length <= 0 OrElse Length > BuiltinSyncMaxLength Then Return -1
-        If Start + Magic.Length + 4 + Length <> Data.Length Then Return -1
-        Return Start
+        Return -1
     End Function
 
     ''' <summary>从 exe 里读内置同步码（可能有多个）；没有返回空列表。</summary>
@@ -687,7 +764,9 @@ Friend Module ModSign
             If String.IsNullOrWhiteSpace(ExePath) OrElse Not IO.File.Exists(ExePath) Then Return Result
             Dim Data As Byte() = IO.File.ReadAllBytes(ExePath)
             Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(BuiltinSyncMagic)
-            Dim ScanFrom As Integer = Math.Max(0, Data.Length - 16384)
+            '证书表 + 时间戳 + 指纹一共可能十几 KB，窗口给宽点免得读不到贴在前面的同步码块
+            '（文件本来就已经整份读进内存了，往前多扫两百多 KB 不额外花 IO，只是多几毫秒比较）
+            Dim ScanFrom As Integer = Math.Max(0, Data.Length - 262144)
             Dim Last As Integer = Data.Length - Magic.Length - 4
             For i = Last To ScanFrom Step -1
                 Dim Matched As Boolean = True
@@ -737,6 +816,15 @@ Friend Module ModSign
             If Data(Start + k) <> Magic(k) Then Return -1
         Next
         Return Start
+    End Function
+
+    ''' <summary>把贴在末尾的指纹块切掉（重签前用，免得旧块赖着不走）；没有就原样返回。</summary>
+    Private Function StripTamperMark(Data As Byte()) As Byte()
+        Dim Existing As Integer = FindTamperMark(Data)
+        If Existing <= 0 Then Return Data
+        Dim Trimmed(Existing - 1) As Byte
+        Array.Copy(Data, Trimmed, Existing)
+        Return Trimmed
     End Function
 
     ''' <summary>PE 里“签名时会变”的字段位置（校验和、证书表目录项）。解析失败返回 Nothing。</summary>
@@ -808,6 +896,9 @@ Friend Module ModSign
             Dim CertSize As Integer = BitConverter.ToInt32(Data, DataDir + 36)
             If CertAddress <= 0 OrElse CertSize <= 0 Then Return Data
             If CertAddress >= Data.Length Then Return Data
+            '证书表必须确实贴着文件末尾（后面最多再挂一个 48 字节的指纹块）才敢截。
+            '混淆后的 exe 里这条目录项可能是残留的坏值，照着它截会把文件从中间砍断
+            If CertAddress + CertSize < Data.Length - 64 Then Return Data
             '证书表（以及它后面可能残留的旧指纹块）一起截掉，只留 PE 本体
             Dim Trimmed(CertAddress - 1) As Byte
             Array.Copy(Data, Trimmed, CertAddress)
@@ -837,11 +928,11 @@ Friend Module ModSign
             If GetSignSensitiveFields(Data) Is Nothing Then Return "这个 exe 的 PE 结构没解析出来，跳过防篡改指纹"
             Dim Hash As Byte() = ComputeTamperHash(Data, Data.Length)
             Dim Magic As Byte() = Text.Encoding.ASCII.GetBytes(TamperMagic)
-            Using Stream As New IO.FileStream(Target, IO.FileMode.Create, IO.FileAccess.Write)
-                Stream.Write(Data, 0, Data.Length)
-                Stream.Write(Magic, 0, Magic.Length)
-                Stream.Write(Hash, 0, Hash.Length)
-            End Using
+            Dim Total(Data.Length + Magic.Length + Hash.Length - 1) As Byte
+            Array.Copy(Data, Total, Data.Length)
+            Array.Copy(Magic, 0, Total, Data.Length, Magic.Length)
+            Array.Copy(Hash, 0, Total, Data.Length + Magic.Length, Hash.Length)
+            WriteAllBytesAtomic(Target, Total)
             Return ""
         Catch ex As Exception
             Return "写入防篡改指纹失败：" & ex.Message
@@ -1100,9 +1191,9 @@ Friend Module ModSign
             End If
             If Text.StartsWith("FAIL") Then
                 Dim Msg As String = Text.Substring(4).Trim()
-                '时间戳服务器连不上时说人话，别把 0x80072EFF 直接甩给用户
+                '这一步已经不带时间戳了，出现这个错误码只可能是签名本身失败，别把人往网络上引
                 If Msg.Contains("0x80072E") OrElse Msg.Contains("0x80072e") Then
-                    Return "连不上时间戳服务器（" & Msg & "）。文件没有被签名，稍后重试或换个网络就行"
+                    Return "签名失败（" & Msg & "）。文件没有被签名，请重试一次；如果反复出现，检查 YubiKey 是否插好、系统弹框是不是被关掉了"
                 End If
                 Return Msg
             End If

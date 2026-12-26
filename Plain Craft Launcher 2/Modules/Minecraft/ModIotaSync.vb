@@ -163,10 +163,13 @@ Public Module ModIotaSync
     End Function
 
     Public Sub RemoveSource(index As Integer)
-        Dim sources = LoadSources()
-        If index < 0 OrElse index >= sources.Count Then Return
-        sources.RemoveAt(index)
-        SaveSources(sources)
+        '整段持锁：启动对账在后台线程改同一份配置，不锁会把它刚加的源覆盖掉
+        SyncLock ConfigLock
+            Dim sources = LoadSources()
+            If index < 0 OrElse index >= sources.Count Then Return
+            sources.RemoveAt(index)
+            SaveSources(sources)
+        End SyncLock
         ClearManifestCache()
     End Sub
 
@@ -179,72 +182,98 @@ Public Module ModIotaSync
     Public Sub EnsureBuiltinSyncSource()
         Try
             Dim Codes As List(Of String) = ReadBuiltinSyncCodes(SelfExePath())
+            '这一版 exe 没内置任何码（比如换回旧版本）：不碰玩家已有的内置源，
+            '否则降级一次就把绑好的实例目录全丢了
             If Codes.Count = 0 Then Return
+            '先问服务端要什么。这一步要联网、慢，所以不持配置锁，免得玩家这时点同步页被卡住
             Dim Wanted As New List(Of Tuple(Of String, Integer, String))
             Dim Managed As New List(Of String)
             For Each Code As String In Codes
                 Try
                     Dim Info = IotaRequest(Code, "source")
-                    Managed.Add(Code)
+                    Dim Got As New List(Of Tuple(Of String, Integer, String))
                     If Info("global") IsNot Nothing AndAlso CBool(Info("global")) AndAlso TypeOf Info("instances") Is JArray Then
                         For Each Item In DirectCast(Info("instances"), JArray).OfType(Of JObject)()
                             Dim Id As Integer = CInt(Item("instanceId"))
-                            Wanted.Add(Tuple.Create(Code, Id, If(Item("instanceName")?.ToString(), "服务器 " & Id)))
+                            Got.Add(Tuple.Create(Code, Id, If(Item("instanceName")?.ToString(), "服务器 " & Id)))
                         Next
                     ElseIf Info("instanceId") IsNot Nothing Then
                         Dim Id As Integer = CInt(Info("instanceId"))
-                        Wanted.Add(Tuple.Create(Code, Id, If(Info("instanceName")?.ToString(), "服务器 " & Id)))
+                        Got.Add(Tuple.Create(Code, Id, If(Info("instanceName")?.ToString(), "服务器 " & Id)))
                     End If
+                    '码有效但服务端一台都没给（没发布/临时下架）：这个码不算进对账，
+                    '否则本地已有的源会被当成“服务端已撤掉”全删掉
+                    If Got.Count = 0 Then Continue For
+                    Managed.Add(Code)
+                    Wanted.AddRange(Got)
                 Catch ex As Exception
                     '单个码失效不影响其他码；这个码的本地源也原样留着
-                    Logger.Warn(ex, "内置同步码查询失败（第 " & (Managed.Count + 1) & " 个）")
+                    Logger.Warn(ex, "内置同步码查询失败（第 " & (Codes.IndexOf(Code) + 1) & " 个）")
                 End Try
             Next
-            If Managed.Count = 0 Then Return
 
-            Dim Sources = LoadSources()
-            Dim Changed As Boolean = False
-            '1) 服务端已经不给的实例：本地同码的源摘掉（自己加的码不在此列）
-            For i = Sources.Count - 1 To 0 Step -1
-                Dim Existing = TryCast(Sources(i), JObject)
-                If Existing Is Nothing Then Continue For
-                Dim ExistingCode As String = If(Existing("code")?.ToString(), "")
-                If Not Managed.Contains(ExistingCode) Then Continue For
-                Dim ExistingId As Integer = If(Existing("instanceId") Is Nothing, -1, CInt(Existing("instanceId")))
-                If Not Wanted.Any(Function(Item) Item.Item1 = ExistingCode AndAlso Item.Item2 = ExistingId) Then
-                    Sources.RemoveAt(i)
-                    Changed = True
-                End If
-            Next
-            '2) 服务端给出来的实例：没有就加，名字变了就改
-            For Each Target In Wanted
-                Dim Found As JObject = Nothing
-                For Each Item In Sources.OfType(Of JObject)()
-                    If String.Equals(Item("code")?.ToString(), Target.Item1, StringComparison.Ordinal) AndAlso
-                       Item("instanceId") IsNot Nothing AndAlso CInt(Item("instanceId")) = Target.Item2 Then
-                        Found = Item
-                        Exit For
+            '读-改-写整段持锁：网络请求期间玩家可能手动加了源，不锁的话这次保存会把那条覆盖掉
+            Dim Touched As Boolean = False
+            SyncLock ConfigLock
+                Dim Sources = LoadSources()
+                Dim Changed As Boolean = False
+                '0) 先清掉“旧版内置过、这一版已经不带”的源：换了码之后旧源不该永远赖在玩家列表里。
+                '判断依据是 exe 里现存哪些码，跟这次查询成不成功无关，所以查询失败也不会误删
+                For i = Sources.Count - 1 To 0 Step -1
+                    Dim Stale = TryCast(Sources(i), JObject)
+                    If Stale Is Nothing Then Continue For
+                    If Stale("builtin") Is Nothing OrElse Not CBool(Stale("builtin")) Then Continue For
+                    Dim StaleCode As String = If(Stale("code")?.ToString(), "")
+                    If Not Codes.Contains(StaleCode) Then
+                        Sources.RemoveAt(i)
+                        Changed = True
                     End If
                 Next
-                If Found Is Nothing Then
-                    Sources.Add(New JObject From {
-                        {"code", Target.Item1}, {"instanceId", Target.Item2},
-                        {"instanceName", Target.Item3}, {"optional", New JObject()}, {"ignored", New JArray()},
-                        {"instancePath", JValue.CreateNull()}, {"lastReleaseId", ""}, {"lastStatus", ""},
-                        {"lastCheckedAt", ""}, {"lastSyncedAt", ""},
-                        {"builtin", True}})
-                    Changed = True
-                ElseIf Found("instanceName")?.ToString() <> Target.Item3 Then
-                    Found("instanceName") = Target.Item3
-                    Found("builtin") = True
-                    Changed = True
-                ElseIf Found("builtin") Is Nothing Then
-                    Found("builtin") = True
-                    Changed = True
+                '1) 服务端已经不给的实例：只摘内置源，玩家自己加的源一律不动
+                For i = Sources.Count - 1 To 0 Step -1
+                    Dim Existing = TryCast(Sources(i), JObject)
+                    If Existing Is Nothing Then Continue For
+                    If Existing("builtin") Is Nothing OrElse Not CBool(Existing("builtin")) Then Continue For
+                    Dim ExistingCode As String = If(Existing("code")?.ToString(), "")
+                    If Not Managed.Contains(ExistingCode) Then Continue For
+                    Dim ExistingId As Integer = If(Existing("instanceId") Is Nothing, -1, CInt(Existing("instanceId")))
+                    If Not Wanted.Any(Function(Item) Item.Item1 = ExistingCode AndAlso Item.Item2 = ExistingId) Then
+                        Sources.RemoveAt(i)
+                        Changed = True
+                    End If
+                Next
+                '2) 服务端给出来的实例：没有就加，名字变了就改
+                For Each Target In Wanted
+                    Dim Found As JObject = Nothing
+                    For Each Item In Sources.OfType(Of JObject)()
+                        If String.Equals(Item("code")?.ToString(), Target.Item1, StringComparison.Ordinal) AndAlso
+                           Item("instanceId") IsNot Nothing AndAlso CInt(Item("instanceId")) = Target.Item2 Then
+                            Found = Item
+                            Exit For
+                        End If
+                    Next
+                    If Found Is Nothing Then
+                        Sources.Add(New JObject From {
+                            {"code", Target.Item1}, {"instanceId", Target.Item2},
+                            {"instanceName", Target.Item3}, {"optional", New JObject()}, {"ignored", New JArray()},
+                            {"instancePath", JValue.CreateNull()}, {"lastReleaseId", ""}, {"lastStatus", ""},
+                            {"lastCheckedAt", ""}, {"lastSyncedAt", ""},
+                            {"builtin", True}})
+                        Changed = True
+                    ElseIf Found("builtin") Is Nothing OrElse Not CBool(Found("builtin")) Then
+                        '同一个服务器是玩家自己加的：归玩家管，名字也别去改
+                    ElseIf Found("instanceName")?.ToString() <> Target.Item3 Then
+                        Found("instanceName") = Target.Item3
+                        Changed = True
+                    End If
+                Next
+                If Changed Then
+                    SaveSources(Sources) '里面也 SyncLock 同一个对象，可重入，不会自锁
+                    Touched = True
                 End If
-            Next
-            If Not Changed Then Return
-            SaveSources(Sources)
+            End SyncLock
+
+            If Not Touched Then Return
             ClearManifestCache()
             Logger.Info("已按内置同步码更新同步源列表")
             '同步页开着才刷新；没开的话玩家进去时自己会读配置
@@ -268,17 +297,19 @@ Public Module ModIotaSync
     Public Sub SaveSourceProperty(source As JObject, name As String, value As JToken)
         If source Is Nothing Then Return
         source(name) = value
-        Dim sources = LoadSources()
-        Dim replaced As Boolean = False
-        For i = 0 To sources.Count - 1
-            If SourceMatches(DirectCast(sources(i), JObject), source) Then
-                sources(i) = source
-                replaced = True
-                Exit For
-            End If
-        Next
-        If Not replaced Then sources.Add(source)
-        SaveSources(sources)
+        SyncLock ConfigLock
+            Dim sources = LoadSources()
+            Dim replaced As Boolean = False
+            For i = 0 To sources.Count - 1
+                If SourceMatches(DirectCast(sources(i), JObject), source) Then
+                    sources(i) = source
+                    replaced = True
+                    Exit For
+                End If
+            Next
+            If Not replaced Then sources.Add(source)
+            SaveSources(sources)
+        End SyncLock
     End Sub
 
     Public Sub SaveOptionalSelections(source As JObject, selections As JObject)
@@ -364,67 +395,88 @@ Public Module ModIotaSync
             "请输入服主提供给你的同步码。", "", Nothing, "同步码")
         If String.IsNullOrWhiteSpace(code) Then Return
         code = code.Trim()
-        Try
-            Dim info = IotaRequest(code, "source")
-            Dim instanceId As Integer
-            Dim instanceName As String
-            If info("global") IsNot Nothing AndAlso CBool(info("global")) AndAlso TypeOf info("instances") Is JArray Then
-                Dim available = DirectCast(info("instances"), JArray).OfType(Of JObject)().ToList()
-                If available.Count = 0 Then Throw New Exception("统一同步码当前没有可用的已发布实例。")
-                Dim choices As New List(Of IMyRadio)
-                For Each item In available
-                    choices.Add(New MyRadioBox With {.Text = item("instanceName").ToString()})
-                Next
-                Dim selected = MyMsgBoxSelect(choices, "选择同步服务器", "添加", "取消")
-                If selected Is Nothing Then Return
-                Dim picked = available(selected.Value)
-                instanceId = CInt(picked("instanceId"))
-                instanceName = picked("instanceName").ToString()
-                info = IotaRequest(code, "source", instanceId)
-            Else
-                If info("instanceId") Is Nothing Then Throw New Exception("同步服务没有返回有效的服务器实例。")
-                instanceId = CInt(info("instanceId"))
-                instanceName = If(info("instanceName")?.ToString(), "服务器 " & instanceId)
-            End If
-            Dim manifest = IotaRequest(code, "manifest", instanceId)
-            Dim sources = LoadSources()
-            Dim source As New JObject From {
-                {"code", code}, {"instanceId", instanceId},
-                {"instanceName", instanceName}, {"optional", New JObject()}, {"ignored", New JArray()},
-                {"instancePath", JValue.CreateNull()}, {"lastReleaseId", ""}, {"lastStatus", ""},
-                {"lastCheckedAt", ""}, {"lastSyncedAt", ""}}
-            For i = sources.Count - 1 To 0 Step -1
-                If SourceMatches(DirectCast(sources(i), JObject), source) Then sources.RemoveAt(i)
-            Next
-            sources.Add(source)
-            SaveSources(sources)
-            ClearManifestCache()
-            Dim versionFolder = McFolderSelected & "versions\" & instanceName & "\"
-            If Not IO.Directory.Exists(versionFolder) AndAlso MyMsgBox(
-                "已添加服务器：" & instanceName & vbCrLf &
-                $"是否立即安装 Minecraft {manifest("minecraftVersion")} 与 {manifest("loader")}？",
-                "首次安装", "立即安装", "稍后") = 1 Then
-                Dim request As New McInstallRequest With {
-                    .NewInstanceName = instanceName, .VersionFolder = versionFolder,
-                    .MinecraftName = manifest("minecraftVersion").ToString()}
-                Select Case manifest("loader")?.ToString().ToLowerInvariant()
-                    Case "forge" : request.ForgeVersion = manifest("loaderVersion").ToString()
-                    Case "neoforge" : request.NeoForgeVersion = manifest("loaderVersion").ToString()
-                    Case "fabric" : request.FabricVersion = manifest("loaderVersion").ToString()
-                    Case "quilt" : request.QuiltVersion = manifest("loaderVersion").ToString()
-                End Select
-                IO.Directory.CreateDirectory(versionFolder & "PCL\")
-                WriteIni(versionFolder & "PCL\Setup.ini", "VersionArgumentIndie", "1")
-                If Not String.IsNullOrWhiteSpace(manifest("serverAddress")?.ToString()) Then
-                    WriteIni(versionFolder & "PCL\Setup.ini", "VersionServerEnter", manifest("serverAddress").ToString())
-                End If
-                McInstall(request)
-            Else
-                MyMsgBox("同步源添加成功，可以前往 设置 → 同步 查看详情。", "PCL OS")
-            End If
-        Catch ex As Exception
-            MyMsgBox("无法连接同步源：" & ex.Message, "添加失败", IsWarn:=True)
-        End Try
+        '网络部分全部丢到后台：这几步每步都要请求服务端，无网时最坏要重试好几轮，
+        '放在 UI 线程上会把整个启动器冻住，玩家只会觉得"点了没反应"
+        RunInNewThread(
+            Sub()
+                Try
+                    Dim info = IotaRequest(code, "source")
+                    Dim instanceId As Integer
+                    Dim instanceName As String
+                    If info("global") IsNot Nothing AndAlso CBool(info("global")) AndAlso TypeOf info("instances") Is JArray Then
+                        Dim available = DirectCast(info("instances"), JArray).OfType(Of JObject)().ToList()
+                        If available.Count = 0 Then Throw New Exception("统一同步码当前没有可用的已发布实例。")
+                        '让玩家选服务器这一步必须回 UI 线程弹框，选完再回后台继续请求
+                        Dim chosen As Integer = RunInUiWait(
+                            Function() As Integer
+                                Dim choices As New List(Of IMyRadio)
+                                For Each item In available
+                                    choices.Add(New MyRadioBox With {.Text = item("instanceName").ToString()})
+                                Next
+                                Dim selected = MyMsgBoxSelect(choices, "选择同步服务器", "添加", "取消")
+                                Return If(selected Is Nothing, -1, selected.Value)
+                            End Function)
+                        If chosen < 0 Then Return
+                        Dim picked = available(chosen)
+                        instanceId = CInt(picked("instanceId"))
+                        instanceName = picked("instanceName").ToString()
+                        info = IotaRequest(code, "source", instanceId)
+                    Else
+                        If info("instanceId") Is Nothing Then Throw New Exception("同步服务没有返回有效的服务器实例。")
+                        instanceId = CInt(info("instanceId"))
+                        instanceName = If(info("instanceName")?.ToString(), "服务器 " & instanceId)
+                    End If
+                    Dim manifest = IotaRequest(code, "manifest", instanceId)
+                    '读-改-写整段持锁：启动对账也在后台改这份配置，不锁会互相覆盖
+                    SyncLock ConfigLock
+                        Dim sources = LoadSources()
+                        Dim source As New JObject From {
+                            {"code", code}, {"instanceId", instanceId},
+                            {"instanceName", instanceName}, {"optional", New JObject()}, {"ignored", New JArray()},
+                            {"instancePath", JValue.CreateNull()}, {"lastReleaseId", ""}, {"lastStatus", ""},
+                            {"lastCheckedAt", ""}, {"lastSyncedAt", ""}}
+                        For i = sources.Count - 1 To 0 Step -1
+                            If SourceMatches(DirectCast(sources(i), JObject), source) Then sources.RemoveAt(i)
+                        Next
+                        sources.Add(source)
+                        SaveSources(sources)
+                    End SyncLock
+                    ClearManifestCache()
+                    '后面的判断和弹框回到 UI 线程
+                    RunInUi(
+                        Sub()
+                            Try
+                                Dim versionFolder = McFolderSelected & "versions\" & instanceName & "\"
+                                If Not IO.Directory.Exists(versionFolder) AndAlso MyMsgBox(
+                                    "已添加服务器：" & instanceName & vbCrLf &
+                                    $"是否立即安装 Minecraft {manifest("minecraftVersion")} 与 {manifest("loader")}？",
+                                    "首次安装", "立即安装", "稍后") = 1 Then
+                                    Dim request As New McInstallRequest With {
+                                        .NewInstanceName = instanceName, .VersionFolder = versionFolder,
+                                        .MinecraftName = manifest("minecraftVersion").ToString()}
+                                    Select Case manifest("loader")?.ToString().ToLowerInvariant()
+                                        Case "forge" : request.ForgeVersion = manifest("loaderVersion").ToString()
+                                        Case "neoforge" : request.NeoForgeVersion = manifest("loaderVersion").ToString()
+                                        Case "fabric" : request.FabricVersion = manifest("loaderVersion").ToString()
+                                        Case "quilt" : request.QuiltVersion = manifest("loaderVersion").ToString()
+                                    End Select
+                                    IO.Directory.CreateDirectory(versionFolder & "PCL\")
+                                    WriteIni(versionFolder & "PCL\Setup.ini", "VersionArgumentIndie", "1")
+                                    If Not String.IsNullOrWhiteSpace(manifest("serverAddress")?.ToString()) Then
+                                        WriteIni(versionFolder & "PCL\Setup.ini", "VersionServerEnter", manifest("serverAddress").ToString())
+                                    End If
+                                    McInstall(request)
+                                Else
+                                    MyMsgBox("同步源添加成功，可以前往 设置 → 同步 查看详情。", "PCL OS")
+                                End If
+                            Catch ex As Exception
+                                Logger.Warn(ex, "添加同步源后的后续处理失败")
+                            End Try
+                        End Sub)
+                Catch ex As Exception
+                    RunInUi(Sub() MyMsgBox("无法连接同步源：" & ex.Message, "添加失败", IsWarn:=True))
+                End Try
+            End Sub, "Iota Add Source")
     End Sub
 
     Public Sub ManageSourcesInteractive()
