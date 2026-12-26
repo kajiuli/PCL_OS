@@ -124,7 +124,8 @@ Public Module ModIotaSync
 
 #Region "同步源配置"
 
-    Public Function LoadSources() As JArray
+    ''' <summary>读原始配置，不做“内置优先”去重。对账要用它，才能看见玩家那条并把它收归内置。</summary>
+    Private Function LoadSourcesRaw() As JArray
         SyncLock ConfigLock
             Try
                 If IO.File.Exists(ConfigPath) Then
@@ -139,6 +140,65 @@ Public Module ModIotaSync
             End Try
             Return New JArray()
         End SyncLock
+    End Function
+
+    '内置码一个进程内读一次就够：exe 运行期间不会变，别每次刷新同步页都整份读一遍 exe
+    Private BuiltinCodesCache As List(Of String) = Nothing
+    Private Function GetBuiltinCodes() As List(Of String)
+        If BuiltinCodesCache Is Nothing Then BuiltinCodesCache = ReadBuiltinSyncCodes(SelfExePath())
+        Return BuiltinCodesCache
+    End Function
+
+    Public Function LoadSources() As JArray
+        Dim Result = LoadSourcesRaw()
+        '内置源是跟着 exe 走的：这一版 exe 里一个内置码都没有，就不该再显示内置源
+        '（配置里那条留着不删，换回带码的版本它自己就回来了，绑定也不丢）
+        If GetBuiltinCodes().Count = 0 Then Result = DropBuiltinSources(Result)
+        Return DropShadowedByBuiltin(Result)
+    End Function
+
+    ''' <summary>去掉所有内置源（当前 exe 没带内置码时用）。</summary>
+    Private Function DropBuiltinSources(sources As JArray) As JArray
+        Try
+            Dim Result As New JArray()
+            For Each Item In sources
+                Dim Obj = TryCast(Item, JObject)
+                If Obj Is Nothing Then Continue For
+                If Obj("builtin") IsNot Nothing AndAlso CBool(Obj("builtin")) Then Continue For
+                Result.Add(Obj)
+            Next
+            Return Result
+        Catch
+            Return sources
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 同一个服务器既有内置源、玩家又自己加了一条时，以内置为准：
+    ''' 玩家那条直接丢掉，列表里只留一条，免得同一个实例出现两行、还各同步一遍。
+    ''' </summary>
+    Private Function DropShadowedByBuiltin(sources As JArray) As JArray
+        Try
+            Dim BuiltinIds As New List(Of Integer)
+            For Each Item In sources.OfType(Of JObject)()
+                If Item("builtin") IsNot Nothing AndAlso CBool(Item("builtin")) AndAlso Item("instanceId") IsNot Nothing Then
+                    Dim Id As Integer = CInt(Item("instanceId"))
+                    If Not BuiltinIds.Contains(Id) Then BuiltinIds.Add(Id)
+                End If
+            Next
+            If BuiltinIds.Count = 0 Then Return sources
+            Dim Result As New JArray()
+            For Each Item In sources
+                Dim Obj = TryCast(Item, JObject)
+                If Obj Is Nothing Then Continue For
+                Dim IsBuiltin As Boolean = Obj("builtin") IsNot Nothing AndAlso CBool(Obj("builtin"))
+                If Not IsBuiltin AndAlso Obj("instanceId") IsNot Nothing AndAlso BuiltinIds.Contains(CInt(Obj("instanceId"))) Then Continue For
+                Result.Add(Obj)
+            Next
+            Return Result
+        Catch
+            Return sources
+        End Try
     End Function
 
     Public Sub SaveSources(sources As JArray)
@@ -181,7 +241,7 @@ Public Module ModIotaSync
     '整个过程在后台线程跑，失败（没网、码失效）就保留本地配置，下次启动再对。
     Public Sub EnsureBuiltinSyncSource()
         Try
-            Dim Codes As List(Of String) = ReadBuiltinSyncCodes(SelfExePath())
+            Dim Codes As List(Of String) = GetBuiltinCodes()
             '这一版 exe 没内置任何码（比如换回旧版本）：不碰玩家已有的内置源，
             '否则降级一次就把绑好的实例目录全丢了
             If Codes.Count = 0 Then Return
@@ -215,7 +275,8 @@ Public Module ModIotaSync
             '读-改-写整段持锁：网络请求期间玩家可能手动加了源，不锁的话这次保存会把那条覆盖掉
             Dim Touched As Boolean = False
             SyncLock ConfigLock
-                Dim Sources = LoadSources()
+                '这里读原始配置：玩家自己加过同服务器的那条要能看见，才能被收归内置并保住它的实例目录绑定
+                Dim Sources = LoadSourcesRaw()
                 Dim Changed As Boolean = False
                 '0) 先清掉“旧版内置过、这一版已经不带”的源：换了码之后旧源不该永远赖在玩家列表里。
                 '判断依据是 exe 里现存哪些码，跟这次查询成不成功无关，所以查询失败也不会误删
@@ -261,14 +322,19 @@ Public Module ModIotaSync
                             {"builtin", True}})
                         Changed = True
                     ElseIf Found("builtin") Is Nothing OrElse Not CBool(Found("builtin")) Then
-                        '同一个服务器是玩家自己加的：归玩家管，名字也别去改
+                        '同一个服务器玩家自己先加过：内置优先，直接收归内置（实例目录绑定原样保留）
+                        Found("builtin") = True
+                        Found("code") = Target.Item1
+                        Found("instanceName") = Target.Item3
+                        Changed = True
                     ElseIf Found("instanceName")?.ToString() <> Target.Item3 Then
                         Found("instanceName") = Target.Item3
                         Changed = True
                     End If
                 Next
                 If Changed Then
-                    SaveSources(Sources) '里面也 SyncLock 同一个对象，可重入，不会自锁
+                    '写回前再按“内置优先”去重一遍，别把同服务器的自定义那条又写回配置里
+                    SaveSources(DropShadowedByBuiltin(Sources)) '里面也 SyncLock 同一个对象，可重入，不会自锁
                     Touched = True
                 End If
             End SyncLock
@@ -428,19 +494,30 @@ Public Module ModIotaSync
                     End If
                     Dim manifest = IotaRequest(code, "manifest", instanceId)
                     '读-改-写整段持锁：启动对账也在后台改这份配置，不锁会互相覆盖
+                    Dim Already As Boolean = False
                     SyncLock ConfigLock
                         Dim sources = LoadSources()
-                        Dim source As New JObject From {
-                            {"code", code}, {"instanceId", instanceId},
-                            {"instanceName", instanceName}, {"optional", New JObject()}, {"ignored", New JArray()},
-                            {"instancePath", JValue.CreateNull()}, {"lastReleaseId", ""}, {"lastStatus", ""},
-                            {"lastCheckedAt", ""}, {"lastSyncedAt", ""}}
-                        For i = sources.Count - 1 To 0 Step -1
-                            If SourceMatches(DirectCast(sources(i), JObject), source) Then sources.RemoveAt(i)
+                        '同一台服务器已经在列表里（多半是内置那条）：玩家这条就不写了
+                        For Each Existing In sources.OfType(Of JObject)()
+                            If Existing("instanceId") IsNot Nothing AndAlso CInt(Existing("instanceId")) = instanceId Then
+                                Already = True
+                                Exit For
+                            End If
                         Next
-                        sources.Add(source)
-                        SaveSources(sources)
+                        If Not Already Then
+                            Dim source As New JObject From {
+                                {"code", code}, {"instanceId", instanceId},
+                                {"instanceName", instanceName}, {"optional", New JObject()}, {"ignored", New JArray()},
+                                {"instancePath", JValue.CreateNull()}, {"lastReleaseId", ""}, {"lastStatus", ""},
+                                {"lastCheckedAt", ""}, {"lastSyncedAt", ""}}
+                            sources.Add(source)
+                            SaveSources(sources)
+                        End If
                     End SyncLock
+                    If Already Then
+                        RunInUi(Sub() MyMsgBox("这个服务器已经在列表里了，不用重复添加。", "添加同步源"))
+                        Return
+                    End If
                     ClearManifestCache()
                     '后面的判断和弹框回到 UI 线程
                     RunInUi(
